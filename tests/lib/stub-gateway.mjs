@@ -2,9 +2,13 @@
 // (POST /api/import/presign, PUT <presigned url>, POST /api/import/{id}/complete) —
 // used so the tests need no deployed gateway and no sessions-scoped key.
 // Records every call so tests can assert on headers, bodies, and call sequencing/counts.
+//
+// `tls` ({ key, cert, host }): serve https under that host name instead of http on 127.0.0.1, to stand in for a
+// workspace's own Bonez server (the client resolves the name to this machine; see tests/lib/byoc-tls.mjs).
 import { createServer } from "node:http"
+import { createServer as createTlsServer } from "node:https"
 
-export function startStubGateway() {
+export function startStubGateway({ tls } = {}) {
   const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [] }
   // The live-session routes answer with these; a test sets them to replay an old gateway (403).
   // `pairing` drives the connect flow's two public routes: each poll of /connect/pairing-result takes
@@ -15,12 +19,12 @@ export function startStubGateway() {
   }
   let uploadSeq = 0
 
-  const server = createServer((req, res) => {
+  const handler = (req, res) => {
     const chunks = []
     req.on("data", (c) => chunks.push(c))
     req.on("end", () => {
       const body = Buffer.concat(chunks)
-      const port = server.address().port
+      const origin = base()
 
       if (req.method === "POST" && req.url === "/api/import/presign") {
         uploadSeq += 1
@@ -36,7 +40,7 @@ export function startStubGateway() {
         res.end(
           JSON.stringify({
             upload_id: uploadId,
-            url: `http://127.0.0.1:${port}/put/${uploadId}`,
+            url: `${origin}/put/${uploadId}`,
             key: `imports/test-org/test-user/${parsedBody.agent ?? "all"}/${uploadId}.tar.gz`,
             bucket: "test-import-bucket",
             content_type: "application/gzip",
@@ -65,7 +69,7 @@ export function startStubGateway() {
       // Names an authorization server when a test sets one, so an OAuth refresh can be exercised.
       if (req.url === "/.well-known/oauth-protected-resource" && answers.authServer) {
         res.writeHead(200, { "content-type": "application/json" })
-        res.end(JSON.stringify({ resource: `http://127.0.0.1:${port}/mcp`, authorization_servers: [`${answers.authServer}/`] }))
+        res.end(JSON.stringify({ resource: `${origin}/mcp`, authorization_servers: [`${answers.authServer}/`] }))
         return
       }
 
@@ -75,7 +79,7 @@ export function startStubGateway() {
         p.keyCollected = false
         res.writeHead(p.create, { "content-type": "application/json" })
         res.end(JSON.stringify(p.create === 201
-          ? { code: p.code, secret: p.issuedSecret ?? p.secret, url: p.url ?? `http://127.0.0.1:${port}/connect?pair=${p.code}`, expires_at: Date.now() / 1000 + 1800, poll_interval: 2 }
+          ? { code: p.code, secret: p.issuedSecret ?? p.secret, url: p.url ?? `${origin}/connect?pair=${p.code}`, expires_at: Date.now() / 1000 + 1800, poll_interval: 2 }
           : { code: "not_found" }))
         return
       }
@@ -90,7 +94,7 @@ export function startStubGateway() {
         const status = ok ? (p.join ?? 200) : 404
         res.writeHead(status, { "content-type": "application/json" })
         res.end(JSON.stringify(status === 200
-          ? { code: p.code, url: `http://127.0.0.1:${port}/settings/connect-tools?pair=${p.code}`, expires_at: Date.now() / 1000 + 1800, poll_interval: 2 }
+          ? { code: p.code, url: `${origin}/settings/connect-tools?pair=${p.code}`, expires_at: Date.now() / 1000 + 1800, poll_interval: 2 }
           : { code: status === 410 ? "pairing_expired" : "pairing_not_found" }))
         return
       }
@@ -128,13 +132,14 @@ export function startStubGateway() {
       res.writeHead(404)
       res.end()
     })
-  })
+  }
+  const server = tls ? createTlsServer({ key: tls.key, cert: tls.cert }, handler) : createServer(handler)
+  const base = () => (tls ? `https://${tls.host}:${server.address().port}` : `http://127.0.0.1:${server.address().port}`)
 
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address()
       resolve({
-        url: `http://127.0.0.1:${port}`,
+        url: base(),
         calls,
         answers,
         close: () => new Promise((r) => server.close(() => r())),

@@ -22,6 +22,7 @@ import { createServer } from "node:net"
 
 import { startStubGateway } from "./lib/stub-gateway.mjs"
 import { startStubOAuth } from "./lib/stub-oauth.mjs"
+import { makeByocTls } from "./lib/byoc-tls.mjs"
 import { SHIPPED_CLIENT_ID } from "../bin/lib/client-id.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -92,8 +93,10 @@ function runCli(args, { env = {}, input = "" } = {}) {
   })
 }
 
-async function install(dataDir, extraArgs = ["--global"]) {
-  const res = await runCli(["install", TEST_KEY, ...extraArgs], { env: { CLAUDE_PLUGIN_DATA: dataDir } })
+// A key is bound to the server it was installed for, so the install names the server the test uploads to: the
+// shared stub unless the test passes its own.
+async function install(dataDir, extraArgs = ["--global"], server = gateway.url) {
+  const res = await runCli(["install", TEST_KEY, ...extraArgs], { env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: server } })
   assert.equal(res.status, 0, `install failed: ${res.stderr}`)
   return res
 }
@@ -1528,70 +1531,219 @@ describe("backfill: the accumulated history a per-start drip can never reach", (
   })
 })
 
-// ------------------------------------------------------------------ foreign gateway guard
+// ------------------------------------------------------------- the server the person configured
 
-describe("login / install refuse a gateway Bonez does not operate", () => {
-  // The bug this guards: session capture signs in against Bonez's own identity provider and
-  // uploads to Bonez's own pipeline. A user whose plugin points at a customer's Bonez server
-  // (BONEZ_MCP_URL / BONEZ_GATEWAY_URL) must never end up shipping transcripts to ours by
-  // running `login` out of habit. BONEZ_OAUTH_CLIENT_ID is blanked so that even a regressed
-  // guard fails fast on an assertion rather than starting a real device flow.
-  const guarded = (extra) => ({ BONEZ_OAUTH_CLIENT_ID: "", ...extra })
-
+describe("session saving goes to the Bonez server the person configured, whoever runs it", () => {
+  // Capture once served Bonez's own servers only. Sign-in, keys and uploads are all the configured server's
+  // own (its protected-resource metadata names the authorization server, its pairing mints the key, its import
+  // routes take the upload), so a workspace's own Bonez server is served the same way. What is checked: the
+  // address is plain https, and a credential goes only to the server it came from.
   for (const [label, env] of [
     ["BONEZ_GATEWAY_URL", { BONEZ_GATEWAY_URL: "https://bonez.example.com" }],
     ["BONEZ_MCP_URL", { BONEZ_MCP_URL: "https://bonez.example.com/mcp" }],
     ["Claude plugin option", { CLAUDE_PLUGIN_OPTION_BONEZ_URL: "https://bonez.example.com", BONEZ_GATEWAY_URL: "https://gateway.bonez.io" }],
   ]) {
-    test(`install refuses a customer box set via ${label}, and writes nothing`, async () => {
-      const dataDir = freshDir("guard-install")
-      const res = await runCli(["install", TEST_KEY, "--global"], { env: guarded({ CLAUDE_PLUGIN_DATA: dataDir, ...env }) })
-      assert.equal(res.status, 1)
-      assert.match(res.stderr, /refusing `install`.*bonez\.example\.com/s)
-      assert.equal(existsSync(join(dataDir, "config.json")), false)
-      rmSync(dataDir, { recursive: true, force: true })
-    })
-
-    test(`login refuses a customer box set via ${label}, before any sign-in`, async () => {
-      const dataDir = freshDir("guard-login")
-      const res = await runCli(["login", "--global"], { env: guarded({ CLAUDE_PLUGIN_DATA: dataDir, ...env }) })
-      assert.equal(res.status, 1)
-      assert.match(res.stderr, /refusing `login`.*bonez\.example\.com/s)
-      assert.doesNotMatch(res.stderr, /install <bnz_/, "must refuse on the host, not fall through to the missing-client path")
-      assert.equal(existsSync(join(dataDir, "config.json")), false)
+    test(`install takes a workspace's own server set via ${label}, and ties the key to it`, async () => {
+      const dataDir = freshDir("own-install")
+      const res = await runCli(["install", TEST_KEY, "--global"], { env: { CLAUDE_PLUGIN_DATA: dataDir, ...env } })
+      assert.equal(res.status, 0, res.stderr)
+      assert.match(res.stdout, /Where it goes: https:\/\/bonez\.example\.com /)
+      assert.equal(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")).gateway, "https://bonez.example.com")
       rmSync(dataDir, { recursive: true, force: true })
     })
   }
 
-  test("look-alike hosts are refused: the match is on the exact host", async () => {
+  test("with no server set, the key is tied to Bonez's cloud, as before", async () => {
+    const dataDir = freshDir("own-default")
+    const home = freshDir("own-default-home")
+    const res = await runCli(["install", TEST_KEY, "--global"], {
+      env: { HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: dataDir, BONEZ_SESSION_SYNC_DATA: "", BONEZ_GATEWAY_URL: "", BONEZ_MCP_URL: "", CLAUDE_PLUGIN_OPTION_BONEZ_URL: "" },
+    })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")).gateway, "https://gateway.bonez.io")
+    rmSync(dataDir, { recursive: true, force: true })
+  })
+
+  test("an address that is not plain https is refused, before anything is written or sent", async () => {
     for (const url of [
-      "https://gateway.bonez.io.evil.example",
-      "https://evilgateway.bonez.io",
-      "https://console.bonez.io",
+      "http://bonez.example.com",
+      "https://someone:secret@bonez.example.com",
+      "https://bonez.example.com/some/path",
+      "https://bonez.example.com/?next=elsewhere",
       "not a url",
     ]) {
-      const dataDir = freshDir("guard-lookalike")
-      const res = await runCli(["install", TEST_KEY, "--global"], { env: guarded({ CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: url }) })
+      const dataDir = freshDir("own-refused")
+      const res = await runCli(["install", TEST_KEY, "--global"], { env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: url } })
       assert.equal(res.status, 1, `${url} must be refused`)
+      assert.match(res.stderr, /refusing `install`/)
+      assert.doesNotMatch(res.stderr, /secret/, "the refusal never repeats a password from the address")
       assert.equal(existsSync(join(dataDir, "config.json")), false)
       rmSync(dataDir, { recursive: true, force: true })
     }
   })
 
-  test("Bonez-operated gateways and loopback still install: the default, the other hosted gateway, and a local gateway", async () => {
-    for (const env of [
-      {},
-      { BONEZ_GATEWAY_URL: "https://qa.gateway.bonez.io" },
-      { BONEZ_MCP_URL: "https://GATEWAY.bonez.io:443/mcp" },
-      { BONEZ_GATEWAY_URL: "http://127.0.0.1:8080" },
-      { BONEZ_GATEWAY_URL: "http://localhost:8080" },
-    ]) {
-      const dataDir = freshDir("guard-allowed")
-      const res = await runCli(["install", TEST_KEY, "--global"], { env: guarded({ CLAUDE_PLUGIN_DATA: dataDir, ...env }) })
-      assert.equal(res.status, 0, `${JSON.stringify(env)} must be allowed: ${res.stderr}`)
-      assert.equal(existsSync(join(dataDir, "config.json")), true)
-      rmSync(dataDir, { recursive: true, force: true })
+  test("`capture-server <url>` answers the installer: any plain https Bonez server, or this machine", async () => {
+    for (const url of ["https://bonez.example.com", "https://bonez.example.com/", "https://gateway.bonez.io", "http://127.0.0.1:8080", "http://localhost:8080"]) {
+      assert.equal((await runCli(["capture-server", url])).status, 0, url)
     }
+    for (const url of ["http://bonez.example.com", "https://a:b@bonez.example.com", "https://bonez.example.com/x", "", "nope"]) {
+      assert.equal((await runCli(["capture-server", url])).status, 1, url)
+    }
+    // install.sh finds the subcommand by grepping for this exact line.
+    assert.match(readFileSync(SCRIPT, "utf8"), /^ {4}case "capture-server":$/m)
+  })
+
+  test("a credential goes only to the server it came from; one that does not say, only to Bonez's own", async () => {
+    const mod = await import("../bin/bonez-session-sync.mjs")
+    const key = (gateway) => ({ enabled: true, apiKey: TEST_KEY, ...(gateway && { gateway }) })
+    const own = "https://bonez.example.com"
+    assert.equal(mod.signInMismatch(key(own), own), undefined)
+    assert.equal(mod.signInMismatch(key(own), "https://BONEZ.example.com:443"), undefined, "the same origin, spelled differently")
+    assert.deepEqual(mod.signInMismatch(key(own), "https://gateway.bonez.io"), { signedIn: "bonez.example.com", target: "gateway.bonez.io" })
+    assert.deepEqual(mod.signInMismatch(key("https://gateway.bonez.io"), own), { signedIn: "gateway.bonez.io", target: "bonez.example.com" })
+    assert.ok(mod.signInMismatch(key(own), "https://bonez.example.com:8443"), "another port is another server")
+    // From before keys named their server: capture then only ran against Bonez's own servers.
+    for (const target of ["https://gateway.bonez.io", "https://qa.gateway.bonez.io", "http://127.0.0.1:9"]) {
+      assert.equal(mod.signInMismatch(key(), target), undefined, target)
+    }
+    assert.ok(mod.signInMismatch(key(), own))
+    const oauth = { enabled: true, oauth: { accessToken: "x", refreshToken: "y", gateway: own } }
+    assert.equal(mod.signInMismatch(oauth, own), undefined)
+    assert.ok(mod.signInMismatch(oauth, "https://gateway.bonez.io"))
+    assert.equal(mod.signInMismatch({ enabled: true }, own), undefined, "no credential: nothing to send")
+  })
+})
+
+describe("a workspace's own Bonez server: connect, live capture and backfill go there, and nowhere else", () => {
+  // An https server under a name that is not Bonez's. The spawned CLI resolves that name to the stub here and
+  // no other name at all, writing down any it tried: so "nowhere else" includes Bonez's own servers.
+  const tls = makeByocTls()
+  const skip = tls ? false : "needs openssl to make a throwaway certificate"
+  let byoc
+  let other
+  before(async () => {
+    if (!tls) return
+    byoc = await startStubGateway({ tls })
+    other = await startStubGateway()
+  })
+  after(async () => {
+    await byoc?.close()
+    await other?.close()
+  })
+  const sent = (gw) => gw.calls.pairings.length + gw.calls.pairingResult.length + gw.calls.presign.length + gw.calls.put.length +
+    gw.calls.complete.length + gw.calls.start.length + gw.calls.events.length
+  // What the installer leaves: Codex's and Cursor's hooks carry no server address of their own.
+  const hookEnv = (home) => ({
+    ...tls.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: "", BONEZ_SESSION_SYNC_DATA: "", CODEX_HOME: join(home, ".codex"),
+    BONEZ_SESSION_SYNC_DEBOUNCE_MS: "0", BONEZ_GATEWAY_URL: "", BONEZ_MCP_URL: "", CLAUDE_PLUGIN_OPTION_BONEZ_URL: "",
+  })
+  const store = (home) => join(home, ".bonez", "session-sync")
+  const put = (path, ageMs) => {
+    mkdirSync(dirname(path), { recursive: true })
+    cpSync(join(FIXTURES, "codex-rollout.jsonl"), path)
+    const t = new Date(Date.now() - ageMs)
+    utimesSync(path, t, t)
+  }
+  const rollout = (home, id, ageMs) =>
+    put(join(home, ".codex", "sessions", "2026", "11", "20", `rollout-2026-11-20T10-00-00-${id}.jsonl`), ageMs)
+
+  // The installer's run against the workspace's server: pairing, the key, the last 14 days.
+  async function connectToByoc() {
+    for (const k of Object.keys(byoc.calls)) byoc.calls[k].length = 0
+    byoc.answers.pairing = { create: 201, steps: ["claimed", "answered"], sessions: { on: true, backfill: true, key: "bnz_byoc_key_1" }, code: "K7QM-4XPA", secret: "s3cret-poll-token" }
+    const home = freshDir("byoc")
+    rollout(home, "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a51", 2 * 86_400_000)
+    rollout(home, "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a52", 3 * 86_400_000)
+    tls.clearLookups()
+    const res = await runCli(["connect", "--opener", "installer"], {
+      env: { ...hookEnv(home), BONEZ_GATEWAY_URL: byoc.url, BONEZ_CONNECT_NO_OPEN: "1", BONEZ_CONNECT_POLL_MS: "50", BONEZ_CONNECT_TOOLS: "codex" },
+    })
+    assert.equal(res.status, 0, res.stderr)
+    return home
+  }
+
+  test("connect pairs with the workspace's server, keeps the key for it, and adds the recent sessions there", { skip }, async () => {
+    const before = sent(other)
+    const home = await connectToByoc()
+    assert.equal(byoc.calls.pairings.length, 1)
+    const cfg = JSON.parse(readFileSync(join(store(home), "config.json"), "utf8"))
+    assert.equal(cfg.apiKey, "bnz_byoc_key_1")
+    assert.equal(cfg.gateway, byoc.url)
+    assert.equal(JSON.parse(readFileSync(join(store(home), "server.json"), "utf8")).gateway, byoc.url)
+    // Backfill: both sessions, each presign → PUT → complete on the workspace's server, with its key.
+    assert.equal(byoc.calls.presign.length, 2)
+    assert.ok(byoc.calls.presign.every((c) => c.headers.authorization === "Bearer bnz_byoc_key_1"))
+    assert.equal(byoc.calls.put.length, 2)
+    assert.equal(byoc.calls.complete.length, 2)
+    // Redacted on this machine before it left.
+    for (const p of byoc.calls.put) assert.ok(!gunzipSync(p.body).toString("utf8").includes(FAKE_GITHUB_TOKEN))
+    assert.deepEqual(tls.lookups(), [], "no other server was even looked up")
+    assert.equal(sent(other), before)
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  test("afterwards a hook with no server address of its own saves a session to the workspace's server", { skip }, async () => {
+    const home = await connectToByoc()
+    const before = byoc.calls.presign.length
+    const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a53"
+    rollout(home, id, 0)
+    const payload = join(home, "payload.json")
+    writeFileSync(payload, JSON.stringify({ session_id: id, turn_id: "t1", cwd: home, transcript_path: join(home, ".codex", "sessions", "2026", "11", "20", `rollout-2026-11-20T10-00-00-${id}.jsonl`) }))
+    tls.clearLookups()
+    const res = await runCli(["_upload", "codex", "session-end", payload], { env: hookEnv(home) })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(byoc.calls.presign.length - before, 1)
+    assert.equal(byoc.calls.presign.at(-1).headers.authorization, "Bearer bnz_byoc_key_1")
+    assert.deepEqual(tls.lookups(), [], "the default (Bonez's cloud) was not even looked up")
+
+    const st = await runCli(["status"], { env: hookEnv(home) })
+    assert.match(st.stdout, new RegExp(`gateway: {2}${byoc.url.replaceAll(".", "\\.")} \\(from the Bonez server you installed from\\)`))
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  test("`backfill` sends to the workspace's server too", { skip }, async () => {
+    const home = await connectToByoc()
+    rollout(home, "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a54", 86_400_000)
+    // Forget what was sent, so backfill has all three to do.
+    rmSync(join(store(home), "sync-state.json"), { force: true })
+    const before = byoc.calls.presign.length
+    tls.clearLookups()
+    const res = await runCli(["backfill", "--since-days=14"], { env: hookEnv(home) })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(byoc.calls.presign.length - before, 3)
+    assert.deepEqual(tls.lookups(), [])
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  test("pointed at a server the key is not for, nothing is sent anywhere, Bonez's cloud included", { skip }, async () => {
+    const home = await connectToByoc()
+    const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a55"
+    rollout(home, id, 0)
+    // `_upload` takes its payload file away once read, so each run gets a fresh one.
+    const payload = () => {
+      const file = join(home, "payload.json")
+      writeFileSync(file, JSON.stringify({ session_id: id, turn_id: "t1", cwd: home, transcript_path: join(home, ".codex", "sessions", "2026", "11", "20", `rollout-2026-11-20T10-00-00-${id}.jsonl`) }))
+      return file
+    }
+    const byocBefore = sent(byoc)
+    const otherBefore = sent(other)
+    tls.clearLookups()
+    for (const env of [
+      { BONEZ_GATEWAY_URL: other.url }, // another server named in the environment
+      { CLAUDE_PLUGIN_OPTION_BONEZ_URL: "https://gateway.bonez.io" }, // Claude Code's default option
+      { BONEZ_MCP_URL: "https://gateway.bonez.io/mcp" },
+    ]) {
+      const res = await runCli(["_upload", "codex", "session-end", payload()], { env: { ...hookEnv(home), ...env } })
+      assert.equal(res.status, 0, res.stderr)
+      const bf = await runCli(["backfill", "--since-days=14"], { env: { ...hookEnv(home), ...env } })
+      assert.equal(bf.status, 1)
+      assert.match(bf.stderr, /signed in to bonez\.byoc\.test:\d+, but the plugin's server address is .*, so nothing uploads/)
+    }
+    assert.equal(sent(other), otherBefore)
+    assert.equal(sent(byoc), byocBefore, "nor to the key's own server, which was not the one named")
+    assert.deepEqual(tls.lookups(), [], "Bonez's cloud was not even looked up")
+    assert.match(readFileSync(join(store(home), "sync.log"), "utf8"), /not sent — signed in to bonez\.byoc\.test:\d+, but the server address is gateway\.bonez\.io/)
+    rmSync(home, { recursive: true, force: true })
   })
 })
 
@@ -2299,7 +2451,7 @@ describe("live session: start once, then repository-relative reads and edits", (
     }
   })
 
-  test("a gateway Bonez does not operate gets neither call", async () => {
+  test("a server the key is not for gets neither call", async () => {
     const { repo } = makeRepo()
     const dataDir = freshDir("live-foreign")
     await install(dataDir, ["--global"])
@@ -2686,7 +2838,7 @@ describe("a sign-in issued by one gateway is never sent to another", () => {
     assert.equal(gateway.calls.start.length, before.start)
     // A hand-run status, without the option in its environment, still says what the hook uses.
     const st = await runCli(["status"], { env: { HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_DATA: dataDir } })
-    assert.match(st.stdout, /gateway: {2}https:\/\/gateway\.bonez\.io \(from the default\)/)
+    assert.match(st.stdout, /gateway: {2}https:\/\/gateway\.bonez\.io \(from the server session saving was set up with\)/)
     assert.match(st.stdout, new RegExp(`the Claude Code hook uses: ${gateway.url.replaceAll(".", "\\.")} \\(from the plugin's server address option\\)`))
     assert.match(st.stdout, new RegExp(`sign-in: {2}issued by gateway\\.bonez\\.io, not ${target.replace(".", "\\.")}`))
   })
@@ -2806,11 +2958,11 @@ describe("capture offer: one click turns capture on", () => {
     }
   })
 
-  test("no offer with BONEZ_CAPTURE_OFFER=0, for a gateway capture does not serve, or once set up by hand", async () => {
+  test("no offer with BONEZ_CAPTURE_OFFER=0, for an address capture does not use, or once set up by hand", async () => {
     const as = await startStubOAuth({ pendingPolls: 10_000 })
     try {
       assert.equal((await start("claude", offerEnv(as, { BONEZ_CAPTURE_OFFER: "0" }).env)).stdout, "")
-      assert.equal((await start("claude", offerEnv(as, { BONEZ_GATEWAY_URL: "https://bonez.example.com" }).env)).stdout, "")
+      assert.equal((await start("claude", offerEnv(as, { BONEZ_GATEWAY_URL: "http://bonez.example.com" }).env)).stdout, "")
       const { home, env } = offerEnv(as)
       mkdirSync(store(home), { recursive: true })
       writeFileSync(join(store(home), "config.json"), JSON.stringify({ enabled: false, scope: "global", repos: [], apiKey: TEST_KEY }))
@@ -3042,7 +3194,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.doesNotMatch(res.stdout, /Adding/)
   })
 
-  test("an expired link, an unknown pairing, a server without the route, or a foreign gateway: one line, non-zero", async () => {
+  test("an expired link, an unknown pairing, a server without the route, or an address that is not https: one line, non-zero", async () => {
     reset({ steps: ["waiting", "expired"] })
     let { home, env } = connectEnv()
     let res = await runCli(["connect"], { env })
@@ -3064,7 +3216,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(res.stderr.trim(), "Could not start the Bonez setup: this Bonez server does not offer the setup page yet.")
 
     reset()
-    ;({ env } = connectEnv({ BONEZ_GATEWAY_URL: "https://bonez.example.com" }))
+    ;({ env } = connectEnv({ BONEZ_GATEWAY_URL: "http://bonez.example.com" }))
     res = await runCli(["connect"], { env })
     assert.equal(res.status, 1)
     assert.match(res.stderr, /refusing `connect`/)
@@ -3468,7 +3620,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(gw.calls.pairings.length, 0)
   })
 
-  test("install-ui `end 1` against a foreign gateway or a failed pairing: one ✗ line, the screen given back, non-zero", async () => {
+  test("install-ui `end 1` against an address that is not https, or a failed pairing: one ✗ line, the screen given back, non-zero", async () => {
     reset({ create: 404 })
     let { env } = screenEnv()
     let res = await runCli(["install-ui"], { env, input: events(...installRows, ["end", "1"]) })
@@ -3478,12 +3630,12 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.ok(s.summary.includes("  ✗ Could not start the Bonez setup: this Bonez server does not offer the setup page yet."), s.summary.join("\n"))
 
     reset()
-    ;({ env } = screenEnv({ BONEZ_GATEWAY_URL: "https://bonez.example.com" }))
+    ;({ env } = screenEnv({ BONEZ_GATEWAY_URL: "http://bonez.example.com" }))
     res = await runCli(["install-ui"], { env, input: events(...installRows, ["end", "1"]) })
     assert.equal(res.status, 1)
     s = screenOf(res.stdout)
     assert.ok(s.restored)
-    assert.ok(s.summary.includes("  ✗ This Bonez server does not offer session saving."))
+    assert.ok(s.summary.includes("  ✗ The Bonez server address is not a plain https address."), s.summary.join("\n"))
     assert.equal(gw.calls.pairings.length, 0)
   })
 

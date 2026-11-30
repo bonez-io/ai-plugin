@@ -370,7 +370,7 @@ Any MCP client that speaks OAuth discovery: point it at your server's streamable
 | `BONEZ_MCP_URL` | No longer read by `.mcp.json` — set the plugin's `bonez_url` option instead (see Install). [Session capture](#session-capture) still reads it, when `BONEZ_GATEWAY_URL` is unset. |
 | `BONEZ_MCP_GATE_DISABLE` | Set to `1` to disable the write permission prompts of the Claude Code and Cursor hook (headless/CI runs). Codex's prompts come from `approval_mode` in `codex/.mcp.json` and ignore it. |
 | `BONEZ_SESSION_SYNC` | Set to `0` to disable [session capture](#session-capture) without uninstalling. |
-| `BONEZ_GATEWAY_URL` | Override the gateway session capture uploads to — another Bonez-operated gateway or a local one. Falls back to `BONEZ_MCP_URL` with `/mcp` stripped, then `https://gateway.bonez.io` (the default; the override is for Bonez-operated and local gateways only — see Session capture). |
+| `BONEZ_GATEWAY_URL` | The Bonez server [session capture](#session-capture) talks to: Bonez's cloud, your workspace's own Bonez server, or a local one (`https://<host>`, or `http://` on this machine). Falls back to `BONEZ_MCP_URL` with `/mcp` stripped, then the server you installed from, then the server your capture key or sign-in is for, then `https://gateway.bonez.io`. A key or sign-in is only ever sent to its own server (see [The server you configured, and no other](#session-capture)). |
 
 ### API key scopes
 
@@ -478,7 +478,7 @@ on there, the server hands this machine a sessions-only key once; `connect` save
 this in a background process that writes only to `sync.log`. The first session start on a machine with
 no capture settings runs `connect --detach` once and shows "Bonez opened a setup page in your browser to
 finish connecting. If it did not open: <link>"; it never runs again on that machine, after `decline`,
-with `BONEZ_CAPTURE_OFFER=0`, or for a server capture does not serve. If the server has no setup page
+with `BONEZ_CAPTURE_OFFER=0`, or when the server address is not a plain `https` address. If the server has no setup page
 (an older gateway), nothing is shown and the offer below takes over.
 
 **The offer (Claude Code, Codex, Cursor).** When no capture settings exist on the machine and the
@@ -488,18 +488,28 @@ started the same device sign-in `login` uses; approving the link is all it takes
 session start says "Bonez session capture is on" once. It asks at most once a day for the first three
 times, then once a week, and never again after `decline` (`/bonez:capture off`). It never asks when
 settings exist (capture on, or switched off on purpose), with `BONEZ_CAPTURE_OFFER=0` (for CI and
-shared machines), or when the plugin points at a server capture does not serve. Claude Code and Codex
+shared machines), or when the server address is not a plain `https` address. Claude Code and Codex
 show the line to you directly (Codex shows hook messages only after you trust the plugin's hooks in
 `/hooks` or **Review hooks**). Cursor has no such field at session start, so its agent is asked to
 repeat the line in its first reply.
 
-**Bonez's own gateways only.** Capture signs in to Bonez's own identity provider and uploads to Bonez's own
-import pipeline, so it is not for a customer's Bonez server. `login` and `install` refuse any gateway host
-other than `gateway.bonez.io` and `qa.gateway.bonez.io` (a loopback host is allowed, for a local gateway),
-with a message saying so, and write nothing. The host checked is the one the script resolves from
-`BONEZ_GATEWAY_URL`, then `BONEZ_MCP_URL` (minus `/mcp`), then the default `https://gateway.bonez.io`; the
-plugin's `bonez_url` option is **not** visible to the script when you run it yourself. If your plugin
-points at your own Bonez server, do not run `login` or `install`.
+**The server you configured, and no other.** Capture works with any Bonez server: Bonez's cloud, or your
+workspace's own Bonez server. Everything goes to that server: the setup page's pairing, the sign-in (the
+server's `/.well-known/oauth-protected-resource` names its authorization server, and its `/auth/config` the
+client), the key it hands out, and the uploads (`/api/import/presign`, the upload address it returns, and
+`/api/import/<id>/complete`). Redaction happens on this machine first, wherever the session goes. The server is,
+in order: the plugin's `bonez_url` option (Claude Code), `BONEZ_GATEWAY_URL`, `BONEZ_MCP_URL` (minus `/mcp`),
+the server you installed from (the install script tells the plugin, and `connect` remembers it in
+`~/.bonez/session-sync/server.json`, so the Codex and Cursor hooks, which have no server option, use it too),
+the server your key or sign-in is for, and last `https://gateway.bonez.io`. `status` says which one and why.
+
+A key or sign-in records the server it came from and is only sent there. If the server address changes to
+another one, nothing is sent, Bonez's cloud included: uploads, live sessions and `backfill` stop, and the
+notice and `status` name both servers until you turn capture on again for the new one. A key or sign-in saved
+before they recorded their server goes only to Bonez's own servers (`gateway.bonez.io`, `qa.gateway.bonez.io`)
+or this machine, the only places capture could be set up then. `login`, `install`, `on`, `connect` and
+`backfill` refuse an address that is not plain `https://<host>` (no path, user name or password; `http` only
+for `localhost`), and write nothing.
 
 **What it does:** at the end of a matching session (Claude Code's `SessionEnd`; Codex's
 `SessionEnd`, plus its `SessionStart` as a durable fallback for sessions that crashed or hit
