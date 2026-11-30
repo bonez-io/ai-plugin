@@ -60,9 +60,24 @@ bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-ru
 With no terminal to ask in (a coding agent's shell, CI) and no `--yes`, it is a dry run that says to add `--yes`.
 Under `curl … | sh` its standard input is the script, so it asks on the terminal itself (`/dev/tty`).
 
-Plain messages for what can go wrong: an expired or revoked link (404), a link that has taken all it allows (413),
-a busy server (429), no connection. Exit code 0 when it finished (sent, declined, dry run or nothing found), 1 on an
-error, 2 on bad options.
+The link's limits are totals: computers per link, and sessions and compressed bytes per computer across every run.
+Each upload declares its sessions and compressed size, and the program counts what earlier runs from this computer
+sent (in its temp file), so it does not send what the server would refuse.
+
+What can go wrong, in plain words:
+
+| Server answer | What the program does |
+| --- | --- |
+| `/info` says `available: false` (no uploader pinned yet), or 503 `contribute_unavailable` | "Sharing isn't switched on for this workspace yet…", exit 0 |
+| 404, from any route | the link expired or was turned off |
+| 413 `contribute_machines_cap` / `contribute_sessions_cap` / `contribute_bytes_cap` | the link's computer limit, or this computer's session or size limit; how many were sent before is said |
+| 409 at `complete` | the upload is made once more; a second 409 stops with a message |
+| 503 `contribute_ingest_unavailable` at `complete` | one more `complete` after a pause |
+| 422 | reported as a bug in this program |
+| 429, other errors, no connection | try again later |
+
+Exit code 0 when it finished (sent, declined, dry run, nothing found, sharing not switched on), 1 on an error, 2 on
+bad options.
 
 ## Run it from a clone
 

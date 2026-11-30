@@ -7,13 +7,32 @@
 // Any other token answers 404 `contribute_link_invalid`, like an expired or revoked link. Records every call.
 import { createServer } from "node:http"
 
-// The link's token, put together at run time: secret scanners flag a token-shaped literal, fake ones included.
-const TEST_TOKEN = ["tok", "test", "0123456789"].join("_")
+// The link's token in the server's format, `<16 hex token id>.<32 hex>`, put together at run time: secret scanners
+// flag a token-shaped literal, fake ones included.
+const TEST_TOKEN = ["0123456789abcdef", "fedcba9876543210".repeat(2)].join(".")
 
 export function startStubContribute({ token = TEST_TOKEN, info = {} } = {}) {
   const calls = { info: [], found: [], presign: [], put: [], complete: [], other: [] }
-  // A test sets `fail.presign = 429` (or found/info/complete/put) to replay an error answer.
+  // A test sets `fail.presign = 429`, or `{ status, code, times, skip }`, to replay an error answer (on found/info/
+  // presign/complete/put); `skip` lets that many calls through first, `times` then fails that many.
   const fail = {}
+  const failing = (route) => {
+    const f = fail[route]
+    if (!f) return undefined
+    const spec = typeof f === "number" ? { status: f } : f
+    if (spec.skip > 0) {
+      spec.skip--
+      fail[route] = spec
+      return undefined
+    }
+    if (spec.times !== undefined) {
+      if (spec.times <= 0) return undefined
+      spec.times--
+      fail[route] = spec
+    }
+    return spec
+  }
+  const answerFail = (send, spec) => send(spec.status, spec.code ? { code: spec.code } : {})
   let seq = 0
   const server = createServer((req, res) => {
     const chunks = []
@@ -35,7 +54,8 @@ export function startStubContribute({ token = TEST_TOKEN, info = {} } = {}) {
       const put = /^\/put\/([^/]+)$/.exec(req.url)
       if (req.method === "PUT" && put) {
         calls.put.push({ id: put[1], headers: { ...req.headers }, body })
-        if (fail.put) return send(fail.put, {})
+        const f = failing("put")
+        if (f) return answerFail(send, f)
         res.writeHead(200)
         return res.end()
       }
@@ -48,7 +68,8 @@ export function startStubContribute({ token = TEST_TOKEN, info = {} } = {}) {
       if (decodeURIComponent(tok) !== token) return send(404, { code: "contribute_link_invalid" })
       if (route === "info" && req.method === "GET") {
         calls.info.push({ headers: { ...req.headers } })
-        if (fail.info) return send(fail.info, {})
+        const f = failing("info")
+        if (f) return answerFail(send, f)
         return send(200, {
           org: { name: "Acme", icon_url: null },
           repos: ["github.com/acme/api", "github.com/acme/web"],
@@ -56,22 +77,26 @@ export function startStubContribute({ token = TEST_TOKEN, info = {} } = {}) {
           limits: { max_sessions_per_machine: 500, max_bytes: 50 * 1024 * 1024 },
           expires_at: new Date(Date.now() + 86_400_000).toISOString(),
           gateway: origin,
+          available: true,
           ...info,
         })
       }
       if (route === "found" && req.method === "POST") {
         calls.found.push(json())
-        return fail.found ? send(fail.found, {}) : send(200, { ok: true })
+        const f = failing("found")
+        return f ? answerFail(send, f) : send(200, { ok: true })
       }
       if (route === "presign" && req.method === "POST") {
         calls.presign.push({ headers: { ...req.headers }, body: json() })
-        if (fail.presign) return send(fail.presign, fail.presignBody ?? {})
+        const f = failing("presign")
+        if (f) return answerFail(send, f)
         const id = `up-${++seq}`
         return send(200, { upload_id: id, url: `${origin}/put/${id}`, content_type: "application/gzip", expires_in: 900 })
       }
       if (uploadId && req.method === "POST") {
         calls.complete.push({ id: uploadId })
-        return fail.complete ? send(fail.complete, {}) : send(200, { upload_id: uploadId, status: "uploaded" })
+        const f = failing("complete")
+        return f ? answerFail(send, f) : send(200, { upload_id: uploadId, status: "uploaded" })
       }
       calls.other.push({ method: req.method, url: req.url })
       return send(405, {})

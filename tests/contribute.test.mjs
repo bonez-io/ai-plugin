@@ -170,7 +170,7 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     assert.equal(gw.calls.found.length, 1)
     const { machine_id } = gw.calls.found[0]
     assert.match(machine_id, /^[0-9a-f-]{36}$/)
-    assert.deepEqual(gw.calls.found[0], { machine_id, found: 5, repos: ["github.com/acme/api", "github.com/acme/web"] })
+    assert.deepEqual(gw.calls.found[0], { machine_id, found: 5, repos: ["github.com/acme/api", "github.com/acme/web"], git_email: "dev@acme.example" })
 
     // One upload per tool: Claude's two, Codex's one, Cursor's two.
     assert.deepEqual(gw.calls.presign.map((c) => [c.body.agent, c.body.sessions]).sort(), [["claude-code", 2], ["codex", 1], ["cursor", 2]])
@@ -179,6 +179,8 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
       assert.equal(c.body.git_email, "dev@acme.example")
     }
     assert.equal(gw.calls.put.length, 3)
+    // Each presign declares the compressed size of the upload that follows it (the link's byte limit is a total).
+    assert.deepEqual(gw.calls.presign.map((c) => c.body.bytes), gw.calls.put.map((p) => p.body.length))
     assert.deepEqual(gw.calls.complete.map((c) => c.id).sort(), ["up-1", "up-2", "up-3"])
 
     const sessions = gw.calls.put.flatMap((p) => {
@@ -237,6 +239,24 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     assert.deepEqual([gw.calls.found.length, gw.calls.presign.length], [0, 0])
   })
 
+  test("the link's limits are totals for the computer: a later run counts what earlier runs sent", async () => {
+    setup()
+    const limited = await startStubContribute({ info: { limits: { max_sessions_per_machine: 3, max_bytes: 50 * 1024 * 1024 } } })
+    try {
+      let res = await run(["--gateway", limited.url, "--token", limited.token, "--yes"], opts())
+      assert.equal(res.status, 0, res.stderr)
+      assert.equal(limited.calls.presign.reduce((n, c) => n + c.body.sessions, 0), 3)
+      limited.reset()
+      write(join(h.home, ".claude", "projects", slug(h.api), "c-api-new.jsonl"), fixture("claude-transcript.jsonl", h.api), 60_000)
+      res = await run(["--gateway", limited.url, "--token", limited.token, "--yes"], opts())
+      assert.equal(res.status, 0, res.stderr)
+      assert.match(res.stdout, /This computer has sent as many sessions as this link takes from one computer: 3 stay here\./)
+      assert.equal(limited.calls.presign.length, 0)
+    } finally {
+      await limited.close()
+    }
+  })
+
   test("--days narrows the window; the link's limit keeps the newest", async () => {
     setup()
     let res = await run(args("--dry-run", "--days", "2"), opts())
@@ -246,7 +266,7 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     try {
       res = await run(["--gateway", limited.url, "--token", limited.token, "--yes"], opts())
       assert.equal(res.status, 0, res.stderr)
-      assert.match(res.stdout, /This link takes 2 sessions from each computer: the newest are sent, 3 older stay here\./)
+      assert.match(res.stdout, /This link takes 2 sessions from each computer: the newest 2 are sent, 3 older stay here\./)
       assert.equal(limited.calls.presign.reduce((n, c) => n + c.body.sessions, 0), 2)
     } finally {
       await limited.close()
@@ -263,7 +283,7 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     gw.fail.presign = 413
     res = await run(args("--yes"), opts())
     assert.equal(res.status, 1)
-    assert.equal(res.stderr.trim(), "Acme's Bonez has received as much as this link allows. Nothing more was sent.")
+    assert.equal(res.stderr.trim(), "Acme's Bonez has received as much as this link allows.")
     assert.equal(gw.calls.put.length, 0)
 
     gw.reset()
@@ -281,8 +301,83 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     assert.match(res.stderr.trim(), /^Could not reach 127\.0\.0\.1:\d+\. Check your internet connection and run the command again\.$/)
   })
 
+  test("the server's limits, each in plain words; what was sent before a limit is said", async () => {
+    setup()
+    for (const [code, line] of [
+      ["contribute_machines_cap", "This link has been used on as many computers as it allows. Ask Acme's admin for a new link."],
+      ["contribute_sessions_cap", "This computer has sent as many sessions as this link takes from one computer."],
+      ["contribute_bytes_cap", "This computer has sent as much as this link takes from one computer."],
+    ]) {
+      gw.reset()
+      gw.fail.presign = { status: 413, code }
+      const res = await run(args("--yes"), opts({ TMPDIR: fresh("tmp"), TMP: "", TEMP: "" }))
+      assert.equal(res.status, 1, code)
+      assert.equal(res.stderr.trim(), line, code)
+      assert.equal(gw.calls.put.length, 0)
+    }
+    // Reached after the first upload: the first presign goes through, the next ones are refused.
+    gw.reset()
+    gw.fail.presign = { status: 413, code: "contribute_bytes_cap", skip: 1 }
+    const res = await run(args("--yes"), opts({ TMPDIR: fresh("tmp"), TMP: "", TEMP: "" }))
+    assert.equal(res.status, 1)
+    assert.match(res.stderr, /^This computer has sent as much as this link takes from one computer\.\n2 sessions were sent before that; nothing more was\.\n$/)
+  })
+
+  test("complete: a 409 is sent once more as a new upload, a second 409 stops; a busy ingest gets one more try", async () => {
+    setup()
+    gw.fail.complete = { status: 409, code: "contribute_upload_not_found", times: 1 }
+    let res = await run(args("--yes"), opts({ BONEZ_CONTRIBUTE_RETRY_MS: "0" }))
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /Done\. 5 sessions sent/)
+    assert.equal(gw.calls.presign.length, 4, "the refused upload was made again")
+    assert.doesNotMatch(res.stderr + res.stdout, /expired/)
+
+    setup()
+    gw.fail.complete = { status: 409, code: "contribute_upload_not_found", times: 2 }
+    res = await run(args("--yes"), opts())
+    assert.equal(res.status, 1)
+    assert.match(res.stderr, /^127\.0\.0\.1:\d+ lost track of an upload twice \(HTTP 409\)\. Run the command again later: what was sent already is not sent twice\.\n$/)
+    assert.equal(gw.calls.presign.length, 2)
+
+    setup()
+    gw.fail.complete = { status: 503, code: "contribute_ingest_unavailable", times: 1 }
+    res = await run(args("--yes"), opts({ BONEZ_CONTRIBUTE_RETRY_MS: "0" }))
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(gw.calls.presign.length, 3)
+    assert.equal(gw.calls.complete.length, 4)
+  })
+
+  test("a 422 is reported as a bug in this program", async () => {
+    setup()
+    gw.fail.presign = { status: 422, code: "contribute_invalid_request" }
+    const res = await run(args("--yes"), opts())
+    assert.equal(res.status, 1)
+    assert.match(res.stderr.trim(), /^127\.0\.0\.1:\d+ did not accept what this program sent \(HTTP 422, contribute_invalid_request\)\. That is a bug in this program, not something you did: please tell Acme's admin\.$/)
+  })
+
+  test("sharing not switched on for the workspace: one plain line, exit 0, nothing read or sent", async () => {
+    setup()
+    const off = await startStubContribute({ info: { available: false } })
+    try {
+      const res = await run(["--gateway", off.url, "--token", off.token, "--yes"], opts())
+      assert.equal(res.status, 0, res.stderr)
+      assert.equal(res.stdout.trim(), "Sharing isn't switched on for this workspace yet. Nothing was sent; try the link again later.")
+      assert.deepEqual([off.calls.found.length, off.calls.presign.length], [0, 0])
+    } finally {
+      await off.close()
+    }
+    // Switched off between the link and the upload.
+    gw.fail.presign = { status: 503, code: "contribute_unavailable" }
+    const res = await run(args("--yes"), opts())
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /Sharing isn't switched on for this workspace yet\./)
+    assert.equal(gw.calls.put.length, 0)
+  })
+
   test("only a plain https server address (or this computer) and a token from a link are accepted", async () => {
     setup()
+    // The server's token format, `<16 hex>.<32 hex>`, is what every other test here runs with.
+    assert.match(gw.token, /^[0-9a-f]{16}\.[0-9a-f]{32}$/)
     for (const bad of [["--gateway", "http://bonez.example.com", "--token", gw.token], ["--gateway", "https://bonez.example.com/x", "--token", gw.token], ["--gateway", gw.url, "--token", "a b"], ["--gateway", gw.url]]) {
       const res = await run([...bad, "--yes"], opts())
       assert.equal(res.status, 2, bad.join(" "))

@@ -43,6 +43,9 @@ const BATCH_SESSIONS = 20
 const BATCH_RAW_BYTES = 4 * 1024 * 1024
 const HTTP_TIMEOUT_MS = 30_000
 const PUT_TIMEOUT_MS = 120_000
+// Before the one retry of `complete` when the server's ingest is busy. Overridable for the tests.
+const COMPLETE_RETRY_MS = Number.parseInt(process.env.BONEZ_CONTRIBUTE_RETRY_MS ?? "", 10) >= 0 ? Number.parseInt(process.env.BONEZ_CONTRIBUTE_RETRY_MS, 10) : 3000
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ------------------------------------------------------------------------------------------- repositories
 
@@ -336,6 +339,9 @@ function batches(items) {
 
 class Stop extends Error {}
 
+// The workspace has not switched sharing on (its server pins no uploader yet): said plainly, and it is not an error.
+const UNAVAILABLE = "Sharing isn't switched on for this workspace yet. Nothing was sent; try the link again later."
+
 export function checkGateway(raw) {
   let u
   try {
@@ -352,10 +358,17 @@ export function checkGateway(raw) {
 function client(gateway, token, org) {
   const host = new URL(gateway).host
   const base = `${gateway}/contribute/${encodeURIComponent(token)}`
+  // What the person reads for each answer the server can give. 404 only ever means the link is no longer valid.
   const explain = (status, code, step) => {
     if (status === 404 || code === "contribute_link_invalid") return "This link has expired or was turned off. Ask for a new one."
+    if (code === "contribute_unavailable") return UNAVAILABLE
+    if (code === "contribute_machines_cap") return `This link has been used on as many computers as it allows. Ask ${org()}'s admin for a new link.`
+    if (code === "contribute_sessions_cap") return "This computer has sent as many sessions as this link takes from one computer."
+    if (code === "contribute_bytes_cap") return "This computer has sent as much as this link takes from one computer."
+    if (status === 413) return `${org()}'s Bonez has received as much as this link allows.`
     if (status === 429) return "Too many requests right now. Wait a minute and run the command again."
-    if (status === 413 || /limit|cap|quota/i.test(code ?? "")) return `${org()}'s Bonez has received as much as this link allows. Nothing more was sent.`
+    if (status === 422) return `${host} did not accept what this program sent (HTTP 422${code ? `, ${code}` : ""}). That is a bug in this program, not something you did: please tell ${org()}'s admin.`
+    if (status === 503) return `${host} is busy right now (HTTP 503) while ${step}. Run the command again in a few minutes.`
     return `${host} answered with an error (HTTP ${status}) while ${step}. Run the command again later.`
   }
   const call = async (method, path, body, step) => {
@@ -377,7 +390,10 @@ function client(gateway, token, org) {
     } catch {
       json = {}
     }
-    if (!res.ok) throw Object.assign(new Stop(explain(res.status, json?.code ?? json?.detail?.code, step)), { status: res.status })
+    if (!res.ok) {
+      const code = typeof json?.code === "string" ? json.code : typeof json?.detail?.code === "string" ? json.detail.code : undefined
+      throw Object.assign(new Stop(explain(res.status, code, step)), { status: res.status, code })
+    }
     return json
   }
   return {
@@ -416,11 +432,15 @@ function memoryPath(gateway, token) {
 function loadMemory(path) {
   try {
     const m = JSON.parse(readFileSync(path, "utf8"))
-    if (typeof m?.machine_id === "string" && /^[A-Za-z0-9-]{8,64}$/.test(m.machine_id)) return { machine_id: m.machine_id, sent: m.sent && typeof m.sent === "object" ? m.sent : {} }
+    if (typeof m?.machine_id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(m.machine_id)) {
+      const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0)
+      return { machine_id: m.machine_id, sent: m.sent && typeof m.sent === "object" ? m.sent : {}, sessions: n(m.sessions), bytes: n(m.bytes) }
+    }
   } catch {
     /* first run */
   }
-  return { machine_id: randomUUID(), sent: {} }
+  // `sessions` and `bytes`: what this computer declared to this link on earlier runs (the link's limits are totals).
+  return { machine_id: randomUUID(), sent: {}, sessions: 0, bytes: 0 }
 }
 function saveMemory(path, mem) {
   try {
@@ -523,10 +543,15 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   let orgName = "your team"
+  let sent = 0
   const api = client(gateway, o.token, () => orgName)
   try {
     const info = await api.info()
     orgName = typeof info?.org?.name === "string" && info.org.name.trim() ? info.org.name.trim() : orgName
+    if (info?.available === false) {
+      out(UNAVAILABLE)
+      return 0
+    }
     const repos = Array.isArray(info?.repos) ? info.repos : []
     days ??= Number.isInteger(info?.days) && info.days > 0 ? info.days : DEFAULT_DAYS
     const maxSessions = Number(info?.limits?.max_sessions_per_machine) > 0 ? Number(info.limits.max_sessions_per_machine) : Infinity
@@ -540,7 +565,10 @@ export async function main(argv = process.argv.slice(2)) {
 
     const fresh = found.filter((it) => mem.sent[sessionKey(it)] !== contentHash(it))
     const already = found.length - fresh.length
-    const toSend = fresh.slice(0, maxSessions)
+    // The link's limits are totals for this computer across runs: what earlier runs sent counts. The server keeps the
+    // real count (413 when it is reached); this only avoids sending what it would refuse.
+    const sessionRoom = Math.max(0, maxSessions - mem.sessions)
+    const toSend = fresh.slice(0, sessionRoom)
     const overCap = fresh.length - toSend.length
     const repoCount = new Set(found.map((it) => it.repo)).size
 
@@ -554,7 +582,11 @@ export async function main(argv = process.argv.slice(2)) {
     for (const it of found) perRepo.set(it.repo, (perRepo.get(it.repo) ?? 0) + 1)
     for (const [repo, n] of [...perRepo].sort((a, b) => b[1] - a[1])) out(dim(`  ${repo}  ${n}`))
     if (already) out(`${plural(already, "session")} ${already === 1 ? "was" : "were"} already sent with this link.`)
-    if (overCap) out(`This link takes ${plural(toSend.length, "session")} from each computer: the newest are sent, ${overCap} older stay here.`)
+    if (overCap) {
+      out(toSend.length
+        ? `This link takes ${plural(maxSessions, "session")} from each computer${mem.sessions ? ` and ${mem.sessions} were sent already` : ""}: the newest ${toSend.length} are sent, ${overCap} older stay here.`
+        : `This computer has sent as many sessions as this link takes from one computer: ${overCap} stay here.`)
+    }
 
     // Who answers the question: the person at a terminal, or `--yes`. With neither, this is a dry run.
     const fd = o.dryRun || o.yes ? undefined : openAnswerFd()
@@ -562,8 +594,9 @@ export async function main(argv = process.argv.slice(2)) {
       out(o.dryRun ? "Dry run: nothing was sent." : "Nothing was sent: there is no terminal to ask in. To send them, run the same command with --yes.")
       return 0
     }
-    // The page shows "Found …" while the person decides.
-    await api.found({ machine_id: mem.machine_id, found: found.length, repos: [...perRepo.keys()].sort() })
+    // The page shows "Found …" (and who, when git knows) while the person decides.
+    const email = gitEmail(found[0]?.conversation.workspacePath)
+    await api.found({ machine_id: mem.machine_id, found: found.length, repos: [...perRepo.keys()].sort(), ...(email && { git_email: email }) })
     if (!toSend.length) {
       if (fd !== undefined && fd !== 0) closeSync(fd)
       out("Nothing to send. Nothing was installed.")
@@ -581,29 +614,50 @@ export async function main(argv = process.argv.slice(2)) {
       }
     }
 
-    const email = gitEmail(found[0]?.conversation.workspacePath)
-    let sent = 0
-    let bytes = 0
+    let bytes = mem.bytes
     let skippedForSize = 0
+    // presign → PUT → complete for one bundle; returns the bytes declared to the server. `complete` answering 409 (the
+    // server does not know that upload on this link) is tried once more as a new upload; a second 409 stops. A busy
+    // ingest (503 contribute_ingest_unavailable) gets one more `complete` after a pause.
+    const upload = async (agent, items, gz) => {
+      let declared = 0
+      for (let attempt = 1; ; attempt++) {
+        const pre = await api.presign({ agent: wireAgentFor(agent), machine_id: mem.machine_id, ...(email && { git_email: email }), sessions: items.length, bytes: gz.length })
+        if (typeof pre?.upload_id !== "string" || typeof pre?.url !== "string") throw new Stop(`${new URL(gateway).host} answered in a way this program does not understand. Ask for a new link.`)
+        declared += gz.length
+        await api.put(pre.url, gz, pre.content_type)
+        try {
+          await api.complete(pre.upload_id)
+          return declared
+        } catch (err) {
+          if (err?.status === 409 && attempt === 1) continue
+          if (err?.status === 409) throw new Stop(`${new URL(gateway).host} lost track of an upload twice (HTTP 409). Run the command again later: what was sent already is not sent twice.`)
+          if (err?.code !== "contribute_ingest_unavailable") throw err
+          await sleep(COMPLETE_RETRY_MS)
+          await api.complete(pre.upload_id)
+          return declared
+        }
+      }
+    }
     const progress = () => (tty ? process.stdout.write(`\r\x1b[2KSending… ${sent}/${toSend.length}`) : out(`Sending… ${sent}/${toSend.length}`))
     progress()
     for (const b of batches(toSend)) {
       let items = b.items
       let gz = buildContributeBundle(b.agent, items)
-      // Within the link's size allowance: drop the oldest of this upload until it fits, then stop.
+      // Within the link's size allowance (a total for this computer, earlier runs included): drop the oldest of this
+      // upload until it fits.
       while (items.length && bytes + gz.length > maxBytes) {
         items = items.slice(0, -1)
         skippedForSize++
         gz = items.length ? buildContributeBundle(b.agent, items) : gz
       }
       if (!items.length) continue
-      const pre = await api.presign({ agent: wireAgentFor(b.agent), machine_id: mem.machine_id, ...(email && { git_email: email }), sessions: items.length })
-      if (typeof pre?.upload_id !== "string" || typeof pre?.url !== "string") throw new Stop(`${new URL(gateway).host} answered in a way this program does not understand. Ask for a new link.`)
-      await api.put(pre.url, gz, pre.content_type)
-      await api.complete(pre.upload_id)
-      bytes += gz.length
+      const declared = await upload(b.agent, items, gz)
+      bytes += declared
       sent += items.length
       for (const it of items) mem.sent[sessionKey(it)] = contentHash(it)
+      mem.sessions += items.length
+      mem.bytes += declared
       saveMemory(memPath, mem)
       progress()
     }
@@ -613,11 +667,18 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
   } catch (err) {
     if (tty) process.stdout.write("\r\x1b[2K")
+    const before = sent ? `${plural(sent, "session")} ${sent === 1 ? "was" : "were"} sent before that; nothing more was.\n` : ""
     if (err instanceof Stop) {
-      process.stderr.write(`${err.message}\n`)
+      // A workspace that switched sharing off between /info and the upload: the same plain line, not an error.
+      if (err.code === "contribute_unavailable") {
+        out(err.message)
+        if (before) process.stdout.write(before)
+        return 0
+      }
+      process.stderr.write(`${err.message}\n${before}`)
       return 1
     }
-    process.stderr.write(`Something went wrong: ${err instanceof Error ? err.message : String(err)}\nNothing more was sent.\n`)
+    process.stderr.write(`Something went wrong: ${err instanceof Error ? err.message : String(err)}\n${before || "Nothing more was sent.\n"}`)
     return 1
   }
 }
