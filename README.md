@@ -681,6 +681,16 @@ than three days is swept at the next start.
 
 Claude's Read/Edit/Write hook, and Codex's `apply_patch` hook, resolve a repository file locally and supply its System Model ref so the model can recall relevant records. The guidance asks for `message` (the current task in one sentence) next to `refs`, so file recall can match what the team learned to the task; on a server that does not take `message` with `refs`, the agent sends the refs alone. Scratch files outside a repository produce no recall hint. File-tool guidance and the session-context skill direct the agent to look up a repo-qualified file, ticket or PR, fetch the relevant WorkItem and inspect its evidence. Agents using shell tools follow the same skill. Only a memory used in an answer should be reported through `memory_cite`. A server released before the memory tools has no `memory_recall` or `memory_cite`; there, the agent finds the record with that server's search and fetch tools, and the fetched record carries its attached memories. Signing a coding tool in to Bonez does not turn on session capture: capture needs its own consent.
 
+## Sharing sessions once, without the plugin
+
+A teammate who should not install anything can still share their recent sessions: the team's admin shares a link
+from their Bonez server, and the teammate runs the one command it shows (`curl -fsSL <server>/contribute/<token>/run
+| sh`, or `irm …/run.ps1 | iex` on Windows). It runs `bonez-contribute` once: it finds the Claude Code, Codex and
+Cursor sessions from the last 30 days that ran in the team's repositories, removes secrets on the computer with the
+same readers and redaction as session capture, asks "Send them? [Y/n]", uploads them to that server only, and exits.
+No account, nothing installed, no settings written. Sessions from other folders stay on the computer. Details,
+options and how a release of the programs is cut: [contribute/README.md](contribute/README.md).
+
 ## Publishing a plugin
 
 `/bonez:new-plugin <name>` builds a plugin and, as its last step, publishes it (Cursor: `/bonez-new-plugin <name>`; Codex: ask `Use the new-plugin skill to create the Bonez plugin <name>`). You can also publish any
@@ -756,6 +766,8 @@ bin/              bonez-session-sync.mjs (session capture, `connect`, and `insta
                   lib/client-id.mjs (the sign-in client the gateway names, for the push tool and session capture)
                   cursor/bin/ and codex/bin/ hold byte copies — a marketplace install ships only cursor/ or codex/, with no repo behind it
                   (both hold all of bin/: re-copy with `for l in codex cursor; do cp -R bin/. $l/bin/; done`)
+contribute/       bonez-contribute.mjs, the one-time session uploader behind a team's share link (compiled per platform
+                  by .github/workflows/contribute-release.yml; it imports bin/'s session readers, it is not a plugin tool)
 server.json       MCP registry entry for the remote server
 tests/            gate tests + session-capture + plugin hash and push tests + Windows-portability tests and
                   windows-client-checks.ps1 (run in CI; the Windows ones on windows-latest too)
@@ -782,6 +794,7 @@ This repository is public: read [CONTRIBUTING.md](CONTRIBUTING.md) before you co
 claude --plugin-dir .         # load the working tree for one session
 ./tests/test_gate.sh          # hook gate tests
 ./tests/test_session_sync.sh  # session-capture tests (stub gateway, no network)
+./tests/test_contribute.sh    # the one-time contribute uploader (stub server, fixture histories, no network)
 ./tests/test_package_hash.sh  # plugin tree-hash tests
 ./tests/test_plugin_push.sh   # plugin push tests, API-key and browser sign-in lanes (local fake server, no network)
 ./tests/test_legs.sh          # the plugin creator on the Cursor and Codex legs: tool copies, skill forks, flows

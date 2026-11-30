@@ -1,2 +1,4 @@
 .DS_Store
 .in_use/
+# Build output of the contribute uploader (bun build --compile); the binaries are release assets only.
+dist/

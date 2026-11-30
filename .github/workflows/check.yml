@@ -88,13 +88,16 @@ jobs:
       - name: bonez-session-sync.mjs syntax + vendored bundle
         run: |
           set -euo pipefail
-          for f in bin/*.mjs bin/lib/*.mjs bin/vendor/*.mjs cursor/bin/*.mjs cursor/bin/lib/*.mjs cursor/bin/vendor/*.mjs codex/bin/*.mjs codex/bin/lib/*.mjs skills/creating-a-plugin/templates/scripts/*.mjs scripts/*.mjs tests/*.mjs tests/lib/*.mjs; do
+          for f in bin/*.mjs bin/lib/*.mjs bin/vendor/*.mjs cursor/bin/*.mjs cursor/bin/lib/*.mjs cursor/bin/vendor/*.mjs codex/bin/*.mjs codex/bin/lib/*.mjs skills/creating-a-plugin/templates/scripts/*.mjs scripts/*.mjs contribute/*.mjs tests/*.mjs tests/lib/*.mjs; do
             node --check "$f"
             echo "ok: $f"
           done
 
       - name: Session capture tests
         run: ./tests/test_session_sync.sh
+
+      - name: One-time contribute uploader tests
+        run: ./tests/test_contribute.sh
 
       - name: OpenCode completed-turn capture
         run: node --test tests/opencode_capture.test.mjs
