@@ -449,39 +449,67 @@ function gatewaySource() {
   if (process.env.CLAUDE_PLUGIN_OPTION_BONEZ_URL) return "the plugin's server address option"
   if (process.env.BONEZ_GATEWAY_URL) return "BONEZ_GATEWAY_URL"
   if (process.env.BONEZ_MCP_URL) return "BONEZ_MCP_URL"
-  if (gatewayBaseUrl() !== "https://gateway.bonez.io") return "the setup page you paired with"
+  if (rememberedServer()) return "the Bonez server you installed from"
+  if (credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))) {
+    return "the server session saving was set up with"
+  }
   return "the default"
 }
 
-// The gateway host a stored OAuth sign-in was issued for: recorded at sign-in, or, for a sign-in
-// from before that, the host of the token's MCP audience (`https://<gateway>/mcp`). Undefined for
-// an API key or when it cannot be told; then nothing is compared. Reads claims only, never logs them.
-function signInHost(cfg) {
-  const oauth = cfg?.apiKey ? undefined : cfg?.oauth
-  if (!oauth) return undefined
+// The server a credential belongs to, as an origin (`https://host[:port]`). A key from `connect` or `install`
+// records it; a sign-in records it, or, from before that, names it in the token's MCP audience
+// (`https://<gateway>/mcp`). Undefined when it cannot be told. Reads claims only, never logs them.
+function credentialServer(cfg) {
   try {
-    if (oauth.gateway) return new URL(oauth.gateway).host
+    if (cfg?.apiKey) return cfg.gateway ? new URL(cfg.gateway).origin : undefined
+    const oauth = cfg?.oauth
+    if (!oauth) return undefined
+    if (oauth.gateway) return new URL(oauth.gateway).origin
     const claims = JSON.parse(Buffer.from(String(oauth.accessToken).split(".")[1], "base64url").toString("utf8"))
     const mcp = [].concat(claims.aud ?? []).find((a) => typeof a === "string" && /^https?:\/\/[^/]+\/mcp\/?$/.test(a))
-    return mcp ? new URL(mcp).host : undefined
+    return mcp ? new URL(mcp).origin : undefined
   } catch {
     return undefined
   }
 }
 
-// A sign-in issued by one gateway is refused by another, so nothing is sent and the person is told.
+// A credential goes only to the server it was issued by. Capture once served only Bonez's own servers, so a
+// credential that does not say where it is from can only be from one of those, and goes nowhere else.
+// Returns what to tell the person when the credential is not for `gatewayUrl`; undefined when it is.
 function signInMismatch(cfg, gatewayUrl) {
-  const signedIn = signInHost(cfg)
   let target
   try {
-    target = new URL(gatewayUrl).host
+    target = new URL(gatewayUrl)
   } catch {
     return undefined
   }
-  return signedIn && signedIn !== target ? { signedIn, target } : undefined
+  if (!hasCredential(cfg)) return undefined
+  const server = credentialServer(cfg)
+  if (server) return server === target.origin ? undefined : { signedIn: new URL(server).host, target: target.host }
+  return BONEZ_OPERATED_HOSTS.has(target.hostname) ? undefined : { signedIn: "a Bonez-operated server", target: target.host }
 }
 const mismatchText = (m) =>
   `Bonez session capture is signed in to ${m.signedIn}, but the plugin's server address is ${m.target}, so nothing uploads. Sign in again (\`node "${SELF_PATH}" login\`) or change the plugin's server address.`
+
+// The server the person last installed from or connected to, written by `install-ui` and `connect`. Codex and
+// Cursor hooks have no plugin option naming the server, so without it they would fall back to the default,
+// which for a workspace on its own Bonez server is someone else's.
+// In the shared store, like the opt-in state: one per machine, whichever tool wrote it (or the explicit store).
+const serverDir = () => process.env.BONEZ_SESSION_SYNC_DATA || CANONICAL_DATA_DIR
+const serverPath = () => join(serverDir(), "server.json")
+function rememberedServer() {
+  const s = readJsonSafe(serverPath(), null)?.gateway
+  return typeof s === "string" && captureGatewayAllowed(s) ? s.replace(/\/+$/, "") : undefined
+}
+function rememberServer(base) {
+  if (!captureGatewayAllowed(base)) return
+  try {
+    mkdirSync(serverDir(), { recursive: true, mode: 0o700 })
+    copyAtomic(`${JSON.stringify({ gateway: base.replace(/\/+$/, ""), at: new Date().toISOString() })}\n`, serverPath())
+  } catch {
+    /* the hooks then use the credential's server, or the default */
+  }
+}
 
 function gatewayBaseUrl() {
   const hostOption = process.env.CLAUDE_PLUGIN_OPTION_BONEZ_URL
@@ -489,43 +517,46 @@ function gatewayBaseUrl() {
   if (process.env.BONEZ_GATEWAY_URL) return process.env.BONEZ_GATEWAY_URL.replace(/\/+$/, "")
   const mcpUrl = process.env.BONEZ_MCP_URL
   if (mcpUrl) return mcpUrl.replace(/\/mcp\/?$/, "")
-  // The gateway `connect` paired with: its key is only good there. Codex and Cursor hooks have no
-  // plugin option naming the server, so without this a key from qa (or a local lab) would go to the default.
+  const remembered = rememberedServer()
+  if (remembered) return remembered
+  // The server the credential is for: a key or sign-in is only good there.
   // Resolved without `dataDir()`, whose answer is cached for the process on first use.
-  const paired = readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {})?.gateway
-  if (typeof paired === "string" && captureGatewayAllowed(paired)) return paired.replace(/\/+$/, "")
+  const own = credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))
+  if (own && captureGatewayAllowed(own)) return own
   return "https://gateway.bonez.io"
 }
 
-// Session capture signs in against Bonez's OWN identity provider and uploads to Bonez's OWN
-// import pipeline, so it is only for Bonez-operated gateways. A customer's Bonez server is a
-// different tenant, and a developer's transcripts must never land in ours by accident because
-// the plugin happens to point somewhere else. `login` and `install` therefore refuse any other
-// host. Loopback is allowed so a local gateway (and this repo's stub-gateway tests) still work.
-const OUR_GATEWAY_HOSTS = new Set(["gateway.bonez.io", "qa.gateway.bonez.io", "localhost", "127.0.0.1", "[::1]"])
+// Capture talks to the Bonez server the person configured, whoever runs it: Bonez's cloud, or a workspace's
+// own server. Sign-in is the server's own (its protected-resource metadata names the authorization server, and
+// its /auth/config the client), keys come from its own pairing, and uploads go to its own import routes.
+// What is checked is the address: https, or plain http on this machine, with no user name or password in it.
+// Which credential may go there is signInMismatch's question.
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+// Where capture could be set up before it served any Bonez server: a credential that does not name its server
+// is from one of these.
+const BONEZ_OPERATED_HOSTS = new Set(["gateway.bonez.io", "qa.gateway.bonez.io", ...LOOPBACK_HOSTS])
 
 function captureGatewayAllowed(base) {
   try {
     const url = new URL(base)
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-    return !url.username && !url.password && OUR_GATEWAY_HOSTS.has(url.hostname) &&
+    const local = LOOPBACK_HOSTS.includes(url.hostname)
+    return !url.username && !url.password && !url.search && !url.hash && (url.pathname === "/" || url.pathname === "") &&
       (url.protocol === "https:" || (local && url.protocol === "http:"))
   } catch {
     return false
   }
 }
 
-// Returns true (after saying why on stderr) when the configured gateway is not one of ours.
+// Returns true (after saying why on stderr) when the configured server address cannot be used.
 function refuseForeignGateway(command) {
   const base = gatewayBaseUrl()
   if (captureGatewayAllowed(base)) return false
-  let host = "unparseable"
-  try { host = new URL(base).hostname } catch { /* omit malformed URL */ }
+  let shown = "unparseable"
+  try { shown = new URL(base).host } catch { /* omit malformed URL */ }
   console.error(
-    `bonez session capture: refusing \`${command}\` — the configured Bonez URL (${host || "unparseable"}) is not a\n` +
-      "Bonez-operated gateway (gateway.bonez.io, qa.gateway.bonez.io). Session capture signs in to Bonez's own\n" +
-      "identity provider and uploads to Bonez's own pipeline, so it is not for a customer's Bonez server.\n" +
-      "If BONEZ_GATEWAY_URL or BONEZ_MCP_URL is set by mistake, unset it.",
+    `bonez session capture: refusing \`${command}\` — the configured Bonez server address (${shown || "unparseable"}) is not\n` +
+      "a plain https address (https://<host>, no path, user name or password; http only for this machine).\n" +
+      "Set the plugin's server address, BONEZ_GATEWAY_URL or BONEZ_MCP_URL to your Bonez server.",
   )
   process.exitCode = 1
   return true
@@ -1469,8 +1500,8 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   const wireAgent = wireAgentFor(agent)
 
   if (!captureGatewayAllowed(gatewayUrl)) {
-    recordAttempt({ ok: false, step: "presign", host: "", detail: "not a Bonez-operated gateway", short: "the configured server is not a Bonez one" })
-    await log("upload: skipped — session capture requires a Bonez-operated gateway")
+    recordAttempt({ ok: false, step: "presign", host: "", detail: "the server address is not a plain https address", short: "the configured server address is not usable" })
+    await log("upload: skipped — the server address is not a plain https address")
     return
   }
   const mismatch = signInMismatch(cfg, gatewayUrl)
@@ -1791,7 +1822,7 @@ async function announceSession(agent, cfg, payload, cwd) {
   if (!inCaptureScope(cfg, cwd)) return skip("the folder is outside the capture scope")
   if (existsSync(presencePath(id, "json"))) return skip("announced before (a resume), or refused")
   const gatewayUrl = gatewayBaseUrl()
-  if (!captureGatewayAllowed(gatewayUrl)) return skip("not a Bonez-operated gateway")
+  if (!captureGatewayAllowed(gatewayUrl)) return skip("the server address is not a plain https address")
   const mismatch = signInMismatch(cfg, gatewayUrl)
   if (mismatch) return skip(`signed in to ${mismatch.signedIn}, but the server address is ${mismatch.target}`)
   // A folder that is no Git checkout (a folder of several repositories, say) is announced with
@@ -2698,18 +2729,20 @@ async function cmdConnect(rest, given) {
   }
   const base = gatewayBaseUrl()
   if (!captureGatewayAllowed(base) && given) {
-    given.fail("This Bonez server does not offer session saving.")
+    given.fail("The Bonez server address is not a plain https address.")
     process.exitCode = 1
     return
   }
   if (!captureGatewayAllowed(base)) {
-    markConnect(o.nonce, { error: "not a Bonez-operated gateway" })
+    markConnect(o.nonce, { error: "the server address is not a plain https address" })
     if (o.quiet) {
-      await log("connect: not a Bonez-operated gateway")
+      await log("connect: the server address is not a plain https address")
       process.exitCode = 1
     } else refuseForeignGateway("connect")
     return
   }
+  // The server the person set up with: hooks without a server option of their own use it from now on.
+  if (process.env.BONEZ_GATEWAY_URL || process.env.BONEZ_MCP_URL || process.env.CLAUDE_PLUGIN_OPTION_BONEZ_URL) rememberServer(base)
   let view = given
   if (!o.quiet && !view) {
     view = await connectView()
@@ -2812,6 +2845,8 @@ async function cmdInstallUi() {
     }
     if (buf) yield buf
   }
+  // install.sh names the server it was fetched from: the hooks of tools without a server option use it.
+  if (process.env.BONEZ_GATEWAY_URL) rememberServer(process.env.BONEZ_GATEWAY_URL)
   let end
   for await (const raw of lines()) {
     const [kind, ...f] = raw.split("\t")
@@ -3033,7 +3068,8 @@ function cmdInstall(key, rest) {
   const { repos: explicitRepos, global } = parseInstallArgs(rest)
   const scope = global ? "global" : "repo"
   const repos = global ? [] : normalizeRepos(explicitRepos.length ? explicitRepos : [process.cwd()])
-  const cfg = { enabled: true, apiKey: key, scope, repos, installedAt: new Date().toISOString() }
+  // A key is minted on one Bonez server and is only sent there.
+  const cfg = { enabled: true, apiKey: key, gateway: gatewayBaseUrl(), scope, repos, installedAt: new Date().toISOString() }
   saveConfig(cfg)
   console.log(consentText(cfg))
 }
@@ -3128,6 +3164,13 @@ async function cmdBackfill(rest) {
   const cfg = loadConfig()
   if (!cfg || !cfg.enabled || !hasCredential(cfg)) {
     console.error("Session capture is not on. Run `on` (or `login --global`) first.")
+    process.exitCode = 1
+    return
+  }
+  if (refuseForeignGateway("backfill")) return
+  const mismatch = signInMismatch(cfg, gatewayBaseUrl())
+  if (mismatch) {
+    console.error(mismatchText(mismatch))
     process.exitCode = 1
     return
   }
@@ -3312,7 +3355,12 @@ async function main() {
       await cmdOn()
       break
     // install.sh (the application repository, mcp_install_assets) finds out what this plugin can do by grepping this file for
-    // `case "connect":` and `case "install-ui":`. Keep those two lines exactly as they are (tests pin them).
+    // `case "connect":`, `case "install-ui":` and `case "capture-server":`. Keep those lines exactly as they are (tests pin them).
+    // `capture-server <url>`: exit 0 when session saving can use that server, any Bonez server included, so the
+    // installer offers it there too; a plugin without the line saves sessions to Bonez's own servers only.
+    case "capture-server":
+      process.exitCode = captureGatewayAllowed(String(rest[0] ?? "").replace(/\/+$/, "")) ? 0 : 1
+      return
     case "connect":
       try {
         await cmdConnect(rest)
@@ -3462,6 +3510,9 @@ export {
   detectTools,
   safeBrowserUrl,
   gatewayBaseUrl,
+  captureGatewayAllowed,
+  credentialServer,
+  signInMismatch,
   recordUpload,
   withStateLock,
   parseCursorFile,

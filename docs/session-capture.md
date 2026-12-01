@@ -8,10 +8,13 @@ Claude Desktop), Codex (CLI and app) and Cursor.
 - **What is removed first, on your machine:** API keys, tokens, private keys, passwords and
   connection strings.
 - **Who can read it:** people in your Bonez organization.
-- **What is never sent:** files the session did not show the agent, and anything from a Bonez server
-  that is not Bonez's own (`gateway.bonez.io`).
+- **Where it goes:** only to the Bonez server you set up with: Bonez's cloud (`gateway.bonez.io`), or your
+  workspace's own Bonez server. Never to any other server, Bonez's cloud included when your workspace
+  runs its own.
+- **What is never sent:** files the session did not show the agent.
 
-You need the Bonez plugin installed and signed in first: <https://gateway.bonez.io/mcp/install>.
+You need the Bonez plugin installed and signed in first: <https://gateway.bonez.io/mcp/install>, or
+`/mcp/install` on your workspace's own Bonez server (for example `https://bonez.example.com/mcp/install`).
 
 ## 1. Turn it on
 
@@ -44,6 +47,7 @@ On later session starts, while capture is still off, Bonez shows one line:
 > Bonez can save your coding sessions to your team's Bonez, so it learns from them … Turn it on with one
 > click: https://auth.bonez.io/activate?user_code=… — Not now: ignore this. Never: /bonez:capture off
 
+The link is your Bonez server's own sign-in page, so on your workspace's own server it is that server's.
 Open the link, check the code matches, and approve. That is all. The next session starts with
 "Bonez session capture is on".
 
@@ -71,6 +75,19 @@ Each prints the approval link. Approve it in the browser, and capture is on.
 To find the plugin folder for Codex: `ls ~/.codex/plugins/cache/*/bonez/*/bin/bonez-session-sync.mjs`.
 In Claude Code the script is on the agent's shell path, so `bonez-session-sync.mjs on` works in the
 Bash tool. On Windows, run it with `node "<full path>" on` in PowerShell.
+
+### On your workspace's own Bonez server
+
+Nothing extra to do. Install from your server's install page, and the setup page, the sign-in, the key and
+every upload are your server's. The install script tells the plugin which server it came from, so Codex and
+Cursor, which have no server setting of their own, use it too. `status` shows the server in its `gateway:`
+line and where that came from.
+
+The key or sign-in that turns capture on belongs to the server that issued it and is only ever sent there.
+If the plugin is later pointed at another server, nothing is sent anywhere, Bonez's cloud included, until you
+turn capture on again for that server. To name the server yourself, set `BONEZ_GATEWAY_URL=https://<your
+server>` (or set the plugin's server address in Claude Code) before running `connect`, `on` or `login`. The
+address must be plain `https://<host>`.
 
 ### Claude Desktop chat and Cowork
 
@@ -140,4 +157,5 @@ Sessions from before capture was on are not sent unless you ask. Look first, the
 | The link says it expired | Run `/bonez:capture on` for a new one. Links last 15 minutes. |
 | `last upload attempt: … failed` | The line says which step failed and why. `sync.log`, in the folder `status` names, has the detail. |
 | "Bonez session capture has not uploaded since …" | Same as above: run `status`. |
-| `signed in to gateway.bonez.io, but the plugin's server address is …` | Your plugin points at another Bonez server. Capture works only with `gateway.bonez.io`. |
+| `signed in to <server>, but the plugin's server address is …` | Capture was turned on for one Bonez server and the plugin now points at another, so nothing is sent. Run `connect` (or `on`) again for the server you use now, or set the address back. |
+| `refusing \`…\` — the configured Bonez server address … is not a plain https address` | Set the server address to `https://<host>`, with no path, user name or password. |
