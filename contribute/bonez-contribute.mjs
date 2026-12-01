@@ -743,8 +743,8 @@ export async function main(argv = process.argv.slice(2)) {
 // Run when started as a program (node, or the compiled binary), not when a test imports it.
 const isMain = (() => {
   if (process.env.BONEZ_CONTRIBUTE_NO_MAIN === "1") return false
-  // A `bun build --compile` binary: this file is the entry point.
-  if (import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN")) return true
+  // Bun knows the entry point even in a compiled Windows executable with a virtual file URL.
+  if (typeof import.meta.main === "boolean") return import.meta.main
   try {
     return realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url))
   } catch {

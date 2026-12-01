@@ -10,7 +10,7 @@ import assert from "node:assert/strict"
 import { spawn, execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { gunzipSync } from "node:zlib"
 
@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(HERE, "..")
 const PROGRAM = join(REPO_ROOT, "contribute", "bonez-contribute.mjs")
 // BONEZ_CONTRIBUTE_BIN: run a compiled binary instead of the script (the release workflow tests what it ships).
-const BINARY = process.env.BONEZ_CONTRIBUTE_BIN
+const BINARY = process.env.BONEZ_CONTRIBUTE_BIN && resolve(process.env.BONEZ_CONTRIBUTE_BIN)
 process.env.BONEZ_CONTRIBUTE_NO_MAIN = "1"
 const mod = await import("../contribute/bonez-contribute.mjs")
 delete process.env.BONEZ_CONTRIBUTE_NO_MAIN
@@ -35,7 +35,7 @@ const fixture = (name, cwd) =>
   readFileSync(join(HERE, "fixtures", name), "utf8")
     .replaceAll("{{FAKE_GITHUB_TOKEN}}", FAKE_GITHUB_TOKEN)
     .replaceAll("{{FAKE_API_KEY}}", FAKE_API_KEY)
-    .replaceAll("/tmp/bonez-session-sync-fixture-repo", cwd ?? "")
+    .replaceAll("/tmp/bonez-session-sync-fixture-repo", () => JSON.stringify(cwd ?? "").slice(1, -1))
 const age = (path, ms) => {
   const t = new Date(Date.now() - ms)
   utimesSync(path, t, t)
@@ -90,8 +90,9 @@ function makeHome() {
   cursor(api, "cur-api")
   cursor(web, "cur-web")
   cursor(join(work, "deleted-long-ago"), "cur-gone")
-  // Cursor's record of the workspaces it opened (Linux location); `web` is not in it.
-  write(join(home, ".config", "Cursor", "User", "workspaceStorage", "a1", "workspace.json"), JSON.stringify({ folder: pathToFileURL(api).href }))
+  // Cursor's record in the fixture home; `web` is not in it.
+  const config = process.platform === "win32" ? join(home, "AppData", "Roaming") : process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config")
+  write(join(config, "Cursor", "User", "workspaceStorage", "a1", "workspace.json"), JSON.stringify({ folder: pathToFileURL(api).href }))
 
   const gitconfig = join(home, "gitconfig")
   writeFileSync(gitconfig, "[user]\n\temail = dev@acme.example\n")
