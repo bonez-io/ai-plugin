@@ -2548,7 +2548,8 @@ const validKey = (key) => typeof key === "string" && key.startsWith("bnz_")
 
 // Tells the setup page how adding the recent sessions goes: `POST /connect/pairing-progress` with the pairing's
 // `CODE.SECRET` (it trusts that like /connect/pairing-result), how many were found and how many are sent so far. At
-// most one report a second while it runs, never two at once, and one last report when it is done. A failed report is
+// most one report a second while it runs, never two at once, and one last report, with `done: true`, when it ends
+// (the page can then tell finished from still running, since skipped sessions are never `sent`). A failed report is
 // written to sync.log and the backfill carries on; a server without the route (404, older than the page) is not
 // asked again. Returns { update(found, sent), done(found, sent) }.
 const _parsedProgressMs = Number.parseInt(process.env.BONEZ_CONNECT_PROGRESS_MS ?? "", 10)
@@ -2558,13 +2559,13 @@ function pairingProgressReporter(pairing) {
   let off = false
   let inFlight
   let lastAt = 0
-  const post = async (found, sent) => {
+  const post = async (found, sent, done = false) => {
     lastAt = Date.now()
     try {
       const res = await fetchJson(`${pairing.gateway}/connect/pairing-progress`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pair: `${pairing.code}.${pairing.secret}`, found, sent }),
+        body: JSON.stringify({ pair: `${pairing.code}.${pairing.secret}`, found, sent, ...(done && { done: true }) }),
         signal: AbortSignal.timeout(CONNECT_HTTP_TIMEOUT_MS),
       })
       if (res.status === 404) off = true
@@ -2582,7 +2583,7 @@ function pairingProgressReporter(pairing) {
     },
     async done(found, sent) {
       if (inFlight) await inFlight
-      if (!off) await post(found, sent)
+      if (!off) await post(found, sent, true)
     },
   }
 }

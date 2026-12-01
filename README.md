@@ -475,7 +475,7 @@ app) and how many sessions from the last 14 days could be added. When the person
 on there, the server hands this machine a sessions-only key once; `connect` saves it like
 `install <key> --global` and, if they asked for it, uploads the last 14 days' sessions
 (`backfill --since-days=14` does the same by hand). While those upload, it tells the page how many it found
-and how many are sent (`POST /connect/pairing-progress`, at most once a second and once at the end, with the
+and how many are sent (`POST /connect/pairing-progress`, at most once a second and once at the end with `done: true`, with the
 pairing's own code and secret); a failed report is logged and never stops the upload, and a server without that
 route is not asked again. "Not now" saves nothing. `--detach` runs all of
 this in a background process that writes only to `sync.log`. The first session start on a machine with
