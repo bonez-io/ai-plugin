@@ -9,12 +9,12 @@ import { createServer } from "node:http"
 import { createServer as createTlsServer } from "node:https"
 
 export function startStubGateway({ tls } = {}) {
-  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [] }
+  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [] }
   // The live-session routes answer with these; a test sets them to replay an old gateway (403).
   // `pairing` drives the connect flow's two public routes: each poll of /connect/pairing-result takes
   // the next of `steps` (the last one repeats); `sessions` is the answer, its key returned once.
   const answers = {
-    start: 200, events: 200, authServer: null,
+    start: 200, events: 200, authServer: null, pairingProgress: 200,
     pairing: { create: 201, join: 200, steps: ["waiting"], sessions: null, code: "K7QM-4XPA", secret: "s3cret-poll-token" },
   }
   let uploadSeq = 0
@@ -117,6 +117,14 @@ export function startStubGateway({ tls } = {}) {
         res.writeHead(200, { "content-type": "application/json" })
         // `tools`: the per-tool sign-ins, a field the installer shows when the gateway sends it.
         res.end(JSON.stringify({ status, sessions, ...(p.tools && { tools: p.tools }) }))
+        return
+      }
+
+      // The setup page's backfill progress: `answers.pairingProgress` is its status (404 replays an older server).
+      if (req.method === "POST" && req.url === "/connect/pairing-progress") {
+        calls.pairingProgress.push({ at: Date.now(), body: JSON.parse(body.toString("utf8") || "{}") })
+        res.writeHead(answers.pairingProgress, { "content-type": "application/json" })
+        res.end(JSON.stringify(answers.pairingProgress === 200 ? { ok: true } : { code: "not_found" }))
         return
       }
 
