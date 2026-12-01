@@ -3572,6 +3572,7 @@ const isMain = (() => {
 if (isMain) await main()
 
 export {
+  allBackfillTargets,
   announceSession,
   announcedSessionId,
   takePresenceLock,

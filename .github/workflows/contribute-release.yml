@@ -1,0 +1,115 @@
+name: contribute-release
+
+# Builds the one-time session uploader (contribute/bonez-contribute.mjs) as one self-contained program per
+# platform with `bun build --compile`, tests each on its own kind of machine, and publishes them with SHA256SUMS
+# as the GitHub release `contribute-v<version>`. A Bonez server's run scripts download the asset for the
+# computer's OS and CPU from the release it pins, check it against SHA256SUMS, run it and delete it.
+#
+# Cut a release (see contribute/README.md):
+#   1. set VERSION in contribute/bonez-contribute.mjs and merge it;
+#   2. gh workflow run contribute-release.yml -f version=<that version>     (from main)
+# The release is never marked "latest": that stays the plugin's.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Uploader version, e.g. 0.1.0 (must equal VERSION in contribute/bonez-contribute.mjs)"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.5"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: darwin-arm64, runner: macos-14, ext: "" }
+          - { target: darwin-x64, runner: macos-13, ext: "" }
+          - { target: linux-x64, runner: ubuntu-latest, ext: "" }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm, ext: "" }
+          - { target: windows-x64, runner: windows-latest, ext: ".exe" }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: dist/bonez-contribute-${{ matrix.target }}${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: The version asked for is the one in the program
+        run: |
+          set -euo pipefail
+          got="$(node -e 'process.env.BONEZ_CONTRIBUTE_NO_MAIN="1"; import("./contribute/bonez-contribute.mjs").then(m => console.log(m.VERSION))')"
+          [ "$got" = "${{ inputs.version }}" ] || { echo "::error::asked for ${{ inputs.version }}, the program says $got"; exit 1; }
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bun build --compile --minify --target=bun-${{ matrix.target }} contribute/bonez-contribute.mjs --outfile "$OUT"
+
+      # macOS runs an arm64 program only with a signature; an ad-hoc one is enough for a program run from a terminal
+      # (curl sets no quarantine flag).
+      - name: Sign (macOS, ad hoc)
+        if: startsWith(matrix.target, 'darwin-')
+        run: codesign --force --sign - "$OUT" && codesign --verify "$OUT"
+
+      - name: It runs here
+        run: |
+          set -euo pipefail
+          [ "$("./$OUT" --version | tr -d '\r')" = "${{ inputs.version }}" ]
+
+      # The whole uploader test suite, against the program as shipped (the fixtures need git and POSIX paths; on
+      # Windows the --version run above is the check).
+      - name: Tests against the binary
+        if: matrix.target != 'windows-x64'
+        run: BONEZ_CONTRIBUTE_BIN="$PWD/$OUT" node --test tests/contribute.test.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bonez-contribute-${{ matrix.target }}
+          path: ${{ env.OUT }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: contribute-v${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          [ "$(ls | wc -l)" -eq 5 ] || { echo "::error::expected 5 programs"; exit 1; }
+          sha256sum bonez-contribute-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the release (never "latest", never replaced)
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG exists already: bump VERSION"; exit 1; fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --latest=false \
+            --title "bonez-contribute ${{ inputs.version }}" \
+            --notes "One-time session uploader for a team's share link. The run scripts check each program against SHA256SUMS. Built from $GITHUB_SHA."
