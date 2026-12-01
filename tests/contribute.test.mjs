@@ -30,7 +30,9 @@ const FAKE_GITHUB_TOKEN = ["ghp", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"].join("
 const FAKE_API_KEY = ["sk", "live", "ABCDEFGHIJKLMNOPQRSTUVWX"].join("_")
 const DAY = 86_400_000
 
-const fresh = (prefix) => mkdtempSync(join(tmpdir(), `bonez-contribute-${prefix}-`))
+// Hosted Windows TEMP uses a DOS short name (RUNNER~1). Cursor slugs are built from the
+// visible workspace path, which directory listings spell in full. Use the runner workspace temp.
+const fresh = (prefix) => mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), `bonez-contribute-${prefix}-`))
 const fixture = (name, cwd) =>
   readFileSync(join(HERE, "fixtures", name), "utf8")
     .replaceAll("{{FAKE_GITHUB_TOKEN}}", FAKE_GITHUB_TOKEN)
