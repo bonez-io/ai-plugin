@@ -46,7 +46,7 @@ running it again sends only what is new; the system clears it in time.
 ## Options
 
 ```
-bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-run]
+bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-run] [--machine-id <id>]
 ```
 
 | Option | Meaning |
@@ -56,6 +56,12 @@ bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-ru
 | `--days N` | How far back to look, 1 to 365 (default: what the link says, else 30). |
 | `--yes` | Send without asking. |
 | `--dry-run` | Show what would be sent, and send nothing (not even the count). |
+| `--machine-id` | The id the team's page gave this computer (8–64 of `A-Z a-z 0-9 - _`). The page's own command passes it, so the page shows this computer's progress. It replaces the remembered id, and the run starts counting afresh under it. |
+
+Started without `--machine-id` (from a terminal, say), a run that will send prints the team's page for this computer,
+`<page_url>?machine=<id>`, and opens it in the default browser (`open`, `xdg-open`, `start`). It opens it only where
+there is a display: never in CI (`CI` set), over SSH, or on Linux without `DISPLAY`/`WAYLAND_DISPLAY`;
+`BONEZ_CONTRIBUTE_NO_OPEN=1` turns it off. A server too old to send `page_url` gets no link.
 
 With no terminal to ask in (a coding agent's shell, CI) and no `--yes`, it is a dry run that says to add `--yes`.
 Under `curl … | sh` its standard input is the script, so it asks on the terminal itself (`/dev/tty`).

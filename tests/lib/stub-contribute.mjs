@@ -78,6 +78,7 @@ export function startStubContribute({ token = TEST_TOKEN, info = {} } = {}) {
           expires_at: new Date(Date.now() + 86_400_000).toISOString(),
           gateway: origin,
           available: true,
+          page_url: `https://app.example.com/contribute/${token}`,
           ...info,
         })
       }

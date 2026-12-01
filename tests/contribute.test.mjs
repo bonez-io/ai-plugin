@@ -8,7 +8,7 @@
 import { test, describe, before, after } from "node:test"
 import assert from "node:assert/strict"
 import { spawn, execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -119,7 +119,9 @@ function run(args, { home, gitconfig, tmp, env = {} }) {
       env: {
         ...process.env,
         HOME: home, USERPROFILE: home, CODEX_HOME: "", XDG_CONFIG_HOME: "", APPDATA: "", TMPDIR: tmp, TMP: tmp, TEMP: tmp,
-        GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: "1", BONEZ_SESSION_SYNC_QUIET_MS: "0", NODE_OPTIONS: "", ...env,
+        GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: "1", BONEZ_SESSION_SYNC_QUIET_MS: "0", NODE_OPTIONS: "",
+        // Never a real browser from a test; the one test about opening it turns this off and fakes the opener.
+        BONEZ_CONTRIBUTE_NO_OPEN: "1", ...env,
       },
       stdio: ["pipe", "pipe", "pipe"],
     })
@@ -374,6 +376,63 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     assert.equal(gw.calls.put.length, 0)
   })
 
+  test("--machine-id: the page's id is the one sent, and no page link is printed (the page is open already)", async () => {
+    setup()
+    let res = await run(args("--yes", "--machine-id", "page_machine-0001"), opts())
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(gw.calls.found[0].machine_id, "page_machine-0001")
+    assert.ok(gw.calls.presign.every((c) => c.body.machine_id === "page_machine-0001"))
+    assert.doesNotMatch(res.stdout, /Follow along/)
+    // A later run from the terminal goes on as the same computer.
+    gw.reset()
+    write(join(h.home, ".claude", "projects", slug(h.api), "c-api-new.jsonl"), fixture("claude-transcript.jsonl", h.api), 60_000)
+    res = await run(args("--yes"), opts())
+    assert.equal(gw.calls.found[0].machine_id, "page_machine-0001")
+    assert.deepEqual(gw.calls.presign.map((c) => c.body.sessions), [1])
+
+    for (const bad of ["short", "has space here", "x".repeat(65), "dots.not.allowed"]) {
+      res = await run(args("--yes", "--machine-id", bad), opts())
+      assert.equal(res.status, 2, bad)
+      assert.match(res.stderr, /--machine-id must be 8 to 64 letters, digits, '-' or '_'/)
+    }
+  })
+
+  test("started from the terminal: the page for this computer is printed; a dry run prints none", async () => {
+    setup()
+    let res = await run(args("--yes"), opts())
+    assert.equal(res.status, 0, res.stderr)
+    const id = gw.calls.found[0].machine_id
+    assert.match(res.stdout, new RegExp(`^Follow along in your browser: https://app\\.example\\.com/contribute/${gw.token.replace(".", "\\.")}\\?machine=${id}$`, "m"))
+    gw.reset()
+    res = await run(args("--dry-run"), opts())
+    assert.doesNotMatch(res.stdout, /Follow along/)
+  })
+
+  test("the page opens in a browser only where there is a display: not in CI, not over SSH, not without DISPLAY", { skip: process.platform === "win32" }, async () => {
+    setup()
+    const bin = fresh("bin")
+    const opened = join(tmp, "opened")
+    const opener = process.platform === "darwin" ? "open" : "xdg-open"
+    writeFileSync(join(bin, opener), `#!/bin/sh\nprintf '%s\\n' "$@" >> "${opened}"\n`, { mode: 0o755 })
+    const env = (more) => ({ PATH: `${bin}:${process.env.PATH}`, BONEZ_CONTRIBUTE_NO_OPEN: "", CI: "", SSH_CONNECTION: "", SSH_CLIENT: "", SSH_TTY: "", DISPLAY: ":0", WAYLAND_DISPLAY: "", ...more })
+    let res = await run(args("--yes"), opts(env()))
+    assert.equal(res.status, 0, res.stderr)
+    const id = gw.calls.found[0].machine_id
+    const want = `https://app.example.com/contribute/${gw.token}?machine=${id}`
+    const deadline = Date.now() + 4000
+    while (!existsSync(opened) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+    assert.equal(readFileSync(opened, "utf8").trim(), want)
+
+    for (const more of [{ CI: "true" }, { SSH_CONNECTION: "10.0.0.1 22 10.0.0.2 22" }, ...(process.platform === "darwin" ? [] : [{ DISPLAY: "" }])]) {
+      rmSync(opened, { force: true })
+      gw.reset()
+      res = await run(args("--yes", "--days", "1"), opts(env(more)))
+      assert.equal(res.status, 0, res.stderr)
+      await new Promise((r) => setTimeout(r, 300))
+      assert.equal(existsSync(opened), false, JSON.stringify(more))
+    }
+  })
+
   test("only a plain https server address (or this computer) and a token from a link are accepted", async () => {
     setup()
     // The server's token format, `<16 hex>.<32 hex>`, is what every other test here runs with.
@@ -414,6 +473,25 @@ describe("contribute: which repository a session belongs to", () => {
     mkdirSync(join(root, "My"), { recursive: true }) // a near miss on the way
     assert.equal(mod.cursorSlugToPath(slug(target)), target)
     assert.equal(mod.cursorSlugToPath(`${slug(root)}-nowhere`), undefined)
+  })
+
+  test("the page link and where a browser may open", () => {
+    const t = "0123456789abcdef.fedcba9876543210fedcba9876543210"
+    assert.equal(mod.pageLink(`https://app.example.com/contribute/${t}`, "abcdefgh-1"), `https://app.example.com/contribute/${t}?machine=abcdefgh-1`)
+    for (const bad of [undefined, "", "javascript:alert(1)", "file:///etc/passwd", "https://app.example.com/c?x=1", "https://app.example.com/c#x", "https://app.example.com/c%20d", "https://u:p@app.example.com/c"]) {
+      assert.equal(mod.pageLink(bad, "abcdefgh-1"), undefined, String(bad))
+    }
+    assert.equal(mod.pageLink("https://app.example.com/c", "bad id"), undefined)
+    assert.equal(mod.canOpenBrowser({ DISPLAY: ":0" }, "linux"), true)
+    assert.equal(mod.canOpenBrowser({ WAYLAND_DISPLAY: "wayland-0" }, "linux"), true)
+    assert.equal(mod.canOpenBrowser({}, "linux"), false)
+    assert.equal(mod.canOpenBrowser({}, "darwin"), true)
+    assert.equal(mod.canOpenBrowser({}, "win32"), true)
+    assert.equal(mod.canOpenBrowser({ CI: "true" }, "darwin"), false)
+    assert.equal(mod.canOpenBrowser({ CI: "false" }, "darwin"), true)
+    assert.equal(mod.canOpenBrowser({ SSH_TTY: "/dev/pts/1" }, "darwin"), false)
+    assert.equal(mod.canOpenBrowser({ SSH_CLIENT: "x" }, "linux"), false)
+    assert.equal(mod.canOpenBrowser({ BONEZ_CONTRIBUTE_NO_OPEN: "1" }, "win32"), false)
   })
 
   test("the server address check", () => {

@@ -21,7 +21,7 @@ import { homedir, platform, tmpdir } from "node:os"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { gzipSync } from "node:zlib"
 import { createHash, randomUUID } from "node:crypto"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 import {
@@ -429,10 +429,14 @@ function memoryPath(gateway, token) {
   const h = createHash("sha256").update(`${gateway}\n${token}`).digest("hex").slice(0, 20)
   return join(tmpdir(), `bonez-contribute-${h}.json`)
 }
-function loadMemory(path) {
+// `machineId`: the id the team's page gave this computer (`--machine-id`). It wins over the remembered one; what was
+// remembered under another id (sent sessions, the totals the limits count) is not carried over, so the page that
+// asked sees this run's whole count arrive under its id.
+const MACHINE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/
+function loadMemory(path, machineId) {
   try {
     const m = JSON.parse(readFileSync(path, "utf8"))
-    if (typeof m?.machine_id === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(m.machine_id)) {
+    if (typeof m?.machine_id === "string" && MACHINE_ID_RE.test(m.machine_id) && (!machineId || m.machine_id === machineId)) {
       const n = (v) => (Number.isFinite(v) && v > 0 ? v : 0)
       return { machine_id: m.machine_id, sent: m.sent && typeof m.sent === "object" ? m.sent : {}, sessions: n(m.sessions), bytes: n(m.bytes) }
     }
@@ -440,7 +444,7 @@ function loadMemory(path) {
     /* first run */
   }
   // `sessions` and `bytes`: what this computer declared to this link on earlier runs (the link's limits are totals).
-  return { machine_id: randomUUID(), sent: {}, sessions: 0, bytes: 0 }
+  return { machine_id: machineId || randomUUID(), sent: {}, sessions: 0, bytes: 0 }
 }
 function saveMemory(path, mem) {
   try {
@@ -487,15 +491,54 @@ function readLine(fd) {
   }
 }
 
+// The team's page for this computer: `<page_url>?machine=<id>`, from the link's `page_url`. Only a plain http(s) address
+// whose path is letters, digits and `._~/-` (it is handed to a browser-opening command; on Windows that goes through
+// cmd.exe); anything else, or none (an older server), gives no link.
+export function pageLink(pageUrl, machineId) {
+  let u
+  try {
+    u = new URL(String(pageUrl ?? ""))
+  } catch {
+    return undefined
+  }
+  if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.search || u.hash) return undefined
+  if (!/^[A-Za-z0-9._~/-]*$/.test(u.pathname) || !MACHINE_ID_RE.test(machineId)) return undefined
+  return `${u.origin}${u.pathname}?machine=${machineId}`
+}
+
+// Whether a browser can be opened here: never in CI, over SSH, or (Linux and the like) without a display.
+// BONEZ_CONTRIBUTE_NO_OPEN=1 turns it off.
+export function canOpenBrowser(env = process.env, plat = process.platform) {
+  if (env.BONEZ_CONTRIBUTE_NO_OPEN === "1") return false
+  if (env.CI && !["0", "false"].includes(String(env.CI).toLowerCase())) return false
+  if (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) return false
+  if (plat === "darwin" || plat === "win32") return true
+  return Boolean(env.DISPLAY || env.WAYLAND_DISPLAY)
+}
+
+// Opens `url` (already checked by pageLink) in the default browser, and does not wait. Silent when it cannot.
+function openBrowser(url) {
+  const [cmd, args] =
+    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd.exe", ["/d", "/c", "start", "", url]] : ["xdg-open", [url]]
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true })
+    child.on("error", () => {})
+    child.unref()
+  } catch {
+    /* the link is printed anyway */
+  }
+}
+
 const HELP = `bonez-contribute ${VERSION}: share your recent coding sessions with your team's Bonez, once.
 
-Usage: bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-run]
+Usage: bonez-contribute --gateway <server> --token <token> [--days N] [--yes] [--dry-run] [--machine-id <id>]
 
   --gateway   the team's Bonez server (https://…), from the link you were given
   --token     the link's token
   --days      how far back to look (default: what the link says, usually 30)
   --yes       send without asking
   --dry-run   show what would be sent, and send nothing
+  --machine-id  the id the team's page gave this computer (the page's own command passes it)
 
 Only sessions from your team's repositories are sent; secrets are removed on this computer first.
 Nothing is installed and no settings are written.`
@@ -511,6 +554,7 @@ export function parseArgs(argv) {
     else if (k === "--days") o.days = val()
     else if (k === "--yes" || k === "-y") o.yes = true
     else if (k === "--dry-run") o.dryRun = true
+    else if (k === "--machine-id") o.machineId = val()
     else if (k === "--help" || k === "-h") o.help = true
     else if (k === "--version") o.version = true
     else o.unknown = a
@@ -531,6 +575,10 @@ export async function main(argv = process.argv.slice(2)) {
   const gateway = checkGateway(o.gateway)
   if (!gateway || !o.token || !/^[A-Za-z0-9._~-]{8,200}$/.test(o.token)) {
     process.stderr.write("This command needs the server and token from your team's link. Copy the command from the link again.\n")
+    return 2
+  }
+  if (o.machineId !== undefined && !MACHINE_ID_RE.test(String(o.machineId))) {
+    process.stderr.write("--machine-id must be 8 to 64 letters, digits, '-' or '_'. Copy the command from the link again.\n")
     return 2
   }
   let days
@@ -557,11 +605,22 @@ export async function main(argv = process.argv.slice(2)) {
     const maxSessions = Number(info?.limits?.max_sessions_per_machine) > 0 ? Number(info.limits.max_sessions_per_machine) : Infinity
     const maxBytes = Number(info?.limits?.max_bytes) > 0 ? Number(info.limits.max_bytes) : Infinity
 
+    // Who answers the question: the person at a terminal, or `--yes`. With neither, this is a dry run.
+    const fd = o.dryRun || o.yes ? undefined : openAnswerFd()
+    const willSend = !o.dryRun && (o.yes || fd !== undefined)
+    const memPath = memoryPath(gateway, o.token)
+    const mem = loadMemory(memPath, o.machineId)
+
     out(`${bold(`Bonez · ${orgName}`)}`)
+    // Started from the terminal rather than from the team's page: the page for this computer, to follow along. A page
+    // that started it passed its own id, and is open already.
+    const link = willSend && !o.machineId ? pageLink(info?.page_url, mem.machine_id) : undefined
+    if (link) {
+      out(`Follow along in your browser: ${link}`)
+      if (canOpenBrowser()) openBrowser(link)
+    }
     out(dim(`Looking for coding sessions from the last ${plural(days, "day")}…`))
     const { found, outside } = findSessions({ repos, days })
-    const memPath = memoryPath(gateway, o.token)
-    const mem = loadMemory(memPath)
 
     const fresh = found.filter((it) => mem.sent[sessionKey(it)] !== contentHash(it))
     const already = found.length - fresh.length
@@ -588,9 +647,7 @@ export async function main(argv = process.argv.slice(2)) {
         : `This computer has sent as many sessions as this link takes from one computer: ${overCap} stay here.`)
     }
 
-    // Who answers the question: the person at a terminal, or `--yes`. With neither, this is a dry run.
-    const fd = o.dryRun || o.yes ? undefined : openAnswerFd()
-    if (o.dryRun || (!o.yes && fd === undefined)) {
+    if (!willSend) {
       out(o.dryRun ? "Dry run: nothing was sent." : "Nothing was sent: there is no terminal to ask in. To send them, run the same command with --yes.")
       return 0
     }
