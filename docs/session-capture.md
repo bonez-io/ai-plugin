@@ -48,6 +48,8 @@ On later session starts, while capture is still off, Bonez shows one line:
 > click: https://auth.bonez.io/activate?user_code=… — Not now: ignore this. Never: /bonez:capture off
 
 The link is your Bonez server's own sign-in page, so on your workspace's own server it is that server's.
+
+If the plugin reports an unverified upload destination, update your workspace server. The plugin checks the server's storage region, bucket and object before sending a session to cloud storage, and does not follow upload redirects.
 Open the link, check the code matches, and approve. That is all. The next session starts with
 "Bonez session capture is on".
 
