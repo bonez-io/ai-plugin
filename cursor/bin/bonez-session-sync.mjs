@@ -2546,6 +2546,60 @@ function pairingResult(gateway, code, secret, timeoutMs) {
 
 const validKey = (key) => typeof key === "string" && key.startsWith("bnz_")
 
+// Tells the setup page how adding the recent sessions goes: `POST /connect/pairing-progress` with the pairing's
+// `CODE.SECRET` (it trusts that like /connect/pairing-result), how many were found and how many are sent so far. At
+// most one report a second while it runs, never two at once, and one last report when it is done. A failed report is
+// written to sync.log and the backfill carries on; a server without the route (404, older than the page) is not
+// asked again. Returns { update(found, sent), done(found, sent) }.
+const _parsedProgressMs = Number.parseInt(process.env.BONEZ_CONNECT_PROGRESS_MS ?? "", 10)
+const PAIRING_PROGRESS_MS = Number.isFinite(_parsedProgressMs) && _parsedProgressMs >= 0 ? _parsedProgressMs : 1000
+function pairingProgressReporter(pairing) {
+  if (!pairing?.gateway || !pairing.code || !pairing.secret) return { update: () => {}, done: async () => {} }
+  let off = false
+  let inFlight
+  let lastAt = 0
+  const post = async (found, sent) => {
+    lastAt = Date.now()
+    try {
+      const res = await fetchJson(`${pairing.gateway}/connect/pairing-progress`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pair: `${pairing.code}.${pairing.secret}`, found, sent }),
+        signal: AbortSignal.timeout(CONNECT_HTTP_TIMEOUT_MS),
+      })
+      if (res.status === 404) off = true
+      else if (!res.ok) await log(`connect: backfill progress not reported — HTTP ${res.status}`)
+    } catch (err) {
+      await log(`connect: backfill progress not reported — ${err?.host ? `could not reach ${err.host}` : err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  return {
+    update(found, sent) {
+      if (off || inFlight || Date.now() - lastAt < PAIRING_PROGRESS_MS) return
+      inFlight = post(found, sent).finally(() => {
+        inFlight = undefined
+      })
+    },
+    async done(found, sent) {
+      if (inFlight) await inFlight
+      if (!off) await post(found, sent)
+    },
+  }
+}
+
+// The pairing a detached `_connect-backfill` reports progress to: the pending pairing is gone by then, so the start
+// that collected the answer writes it down here, and the worker takes it (and removes it) when it starts.
+const backfillPairingPath = () => join(CANONICAL_DATA_DIR, "backfill-pairing.json")
+function takeBackfillPairing() {
+  const p = readJsonSafe(backfillPairingPath(), null)
+  try {
+    unlinkSync(backfillPairingPath())
+  } catch {
+    /* none */
+  }
+  return p && typeof p.code === "string" && typeof p.secret === "string" && typeof p.gateway === "string" ? p : undefined
+}
+
 // Save the sessions key the way `connect` always has: every repo, from the setup page, for the gateway it
 // was paired with. `announce`: the next session start says it once (a hook collected it, nobody saw it).
 function saveConnectedKey(key, gateway, { announce = false, backfill = false } = {}) {
@@ -2558,13 +2612,16 @@ function saveConnectedKey(key, gateway, { announce = false, backfill = false } =
   return cfg
 }
 
-// The last 14 days of every harness, one session at a time.
-async function connectBackfill(cfg, onProgress = () => {}) {
+// The last 14 days of every harness, one session at a time. `pairing` ({ gateway, code, secret }): the setup page
+// that asked for it, told how it goes (pairingProgressReporter).
+async function connectBackfill(cfg, onProgress = () => {}, pairing) {
   const targets = connectTargets()
   const total = targets.length
+  const page = pairingProgressReporter(pairing)
   let added = 0
   let done = 0
   onProgress(0, total)
+  page.update(total, 0)
   for (const t of targets) {
     try {
       if (await uploadOne({ agent: t.agent, cfg, sessionId: t.sessionId, transcriptPath: t.transcriptPath })) added++
@@ -2572,7 +2629,9 @@ async function connectBackfill(cfg, onProgress = () => {}) {
       await log(`connect: backfill ${t.sessionId} failed — ${err instanceof Error ? err.message : String(err)}`)
     }
     onProgress(++done, total)
+    page.update(total, added)
   }
+  await page.done(total, added)
   return { total, added }
 }
 
@@ -2661,7 +2720,7 @@ async function waitForAnswer(p, { nonce } = {}) {
       report({ backfill: { skipped: "env" } })
       await say("BONEZ_SESSION_SYNC=0 is set, so recent sessions were not added.")
     } else {
-      const { total, added } = await connectBackfill(cfg, (done, n) => report({ backfill: { done, total: n }, heartbeatAt: Date.now() }))
+      const { total, added } = await connectBackfill(cfg, (done, n) => report({ backfill: { done, total: n }, heartbeatAt: Date.now() }), p)
       report({ backfill: { done: total, total, added } })
       if (!total) await say("No recent sessions to add.")
       else await say(`Adding ${total} recent session${total === 1 ? "" : "s"}… ${added}/${total}`)
@@ -2720,7 +2779,14 @@ async function collectPendingAtStart() {
   clearPending(p.code)
   reportProgress(p.code, { answer: { on: true, backfill: Boolean(sessions.backfill) }, saved: true, finished: true, ok: true })
   await log("connect: collected the key a closed terminal left behind — session saving is on (global)")
-  if (sessions.backfill && !disabledByEnv()) spawnWorker(["_connect-backfill"])
+  if (sessions.backfill && !disabledByEnv()) {
+    try {
+      writeCanonical(backfillPairingPath(), { gateway: p.gateway, code: p.code, secret: p.secret, at: Date.now() })
+    } catch {
+      /* the backfill still runs; the page only misses its progress */
+    }
+    spawnWorker(["_connect-backfill"])
+  }
 }
 
 async function cmdConnectWaitWorker(code) {
@@ -2731,8 +2797,10 @@ async function cmdConnectWaitWorker(code) {
 
 async function cmdConnectBackfillWorker() {
   const cfg = loadConfig()
+  const pairing = takeBackfillPairing()
   if (!cfg?.enabled || !cfg.apiKey || disabledByEnv()) return
-  const { total, added } = await connectBackfill(cfg)
+  // Only the server the key was paired with hears about it.
+  const { total, added } = await connectBackfill(cfg, undefined, pairing?.gateway === cfg.gateway ? pairing : undefined)
   await log(`connect: added ${added}/${total} recent sessions in the background`)
 }
 

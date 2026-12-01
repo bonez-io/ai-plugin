@@ -3078,6 +3078,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
   const reset = (pairing) => {
     for (const k of Object.keys(gw.calls)) gw.calls[k].length = 0
     gw.answers.pairing = { create: 201, steps: ["waiting"], sessions: null, code: "K7QM-4XPA", secret: "s3cret-poll-token", ...pairing }
+    gw.answers.pairingProgress = 200
   }
   const connectEnv = (extra = {}) => {
     const home = freshDir("connect")
@@ -3179,6 +3180,50 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.deepEqual(gw.calls.presign.map((c) => c.body.agent).sort(), ["claude-code", "codex"])
     const optin = readStore(home, "optin.json")
     assert.ok(optin.connectOpenedAt && optin.enabledAt && optin.announcedAt)
+  })
+
+  test("the backfill reports its progress to the setup page: throttled, never backwards, and once more at the end", async () => {
+    reset({ steps: ["answered"], sessions: { on: true, backfill: true, key: "bnz_connect_progress_1" } })
+    const { home, env } = connectEnv()
+    history(home)
+    // A long throttle: the first report, then only the last one.
+    let res = await runCli(["connect"], { env: { ...env, BONEZ_CONNECT_PROGRESS_MS: "60000" } })
+    assert.equal(res.status, 0, res.stderr)
+    const pair = "K7QM-4XPA.s3cret-poll-token"
+    assert.deepEqual(gw.calls.pairingProgress.map((c) => c.body), [{ pair, found: 2, sent: 0 }, { pair, found: 2, sent: 2 }])
+
+    // No throttle: one report at a time (never two in flight), counts that only go up, the last one complete.
+    reset({ steps: ["answered"], sessions: { on: true, backfill: true, key: "bnz_connect_progress_2" } })
+    const again = connectEnv()
+    history(again.home)
+    res = await runCli(["connect"], { env: { ...again.env, BONEZ_CONNECT_PROGRESS_MS: "0" } })
+    assert.equal(res.status, 0, res.stderr)
+    const sent = gw.calls.pairingProgress.map((c) => c.body.sent)
+    assert.ok(sent.length >= 2 && sent.length <= 4, `${sent.length} reports`)
+    assert.deepEqual(sent, [...sent].sort((a, b) => a - b))
+    assert.deepEqual(gw.calls.pairingProgress.at(-1).body, { pair, found: 2, sent: 2 })
+  })
+
+  test("a server without the progress route (404) is not asked again; a failed report is logged and the backfill goes on", async () => {
+    reset({ steps: ["answered"], sessions: { on: true, backfill: true, key: "bnz_connect_progress_3" } })
+    gw.answers.pairingProgress = 404
+    let { home, env } = connectEnv()
+    history(home)
+    let res = await runCli(["connect"], { env: { ...env, BONEZ_CONNECT_PROGRESS_MS: "0" } })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(gw.calls.pairingProgress.length, 1)
+    assert.equal(gw.calls.presign.length, 2)
+    assert.doesNotMatch(readFileSync(join(store(home), "sync.log"), "utf8"), /progress not reported/)
+
+    reset({ steps: ["answered"], sessions: { on: true, backfill: true, key: "bnz_connect_progress_4" } })
+    gw.answers.pairingProgress = 500
+    ;({ home, env } = connectEnv())
+    history(home)
+    res = await runCli(["connect"], { env: { ...env, BONEZ_CONNECT_PROGRESS_MS: "60000" } })
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /✓ Added 2 recent sessions/)
+    assert.equal(gw.calls.presign.length, 2)
+    assert.match(readFileSync(join(store(home), "sync.log"), "utf8"), /connect: backfill progress not reported — HTTP 500/)
   })
 
   test("answer off: nothing saved, nothing sent", async () => {
@@ -3446,6 +3491,10 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.match(JSON.parse(res.stdout).systemMessage, /^Bonez is saving your sessions on this computer now.*being added in the background\.$/)
     await waitFor(() => gw.calls.presign.length === 2, { timeoutMs: 8000 })
     assert.ok(gw.calls.presign.every((c) => c.headers.authorization === "Bearer bnz_connect_key_8"))
+    // The background worker tells the setup page too, then forgets the pairing it was handed.
+    await waitFor(() => gw.calls.pairingProgress.at(-1)?.body.sent === 2, { timeoutMs: 8000 })
+    assert.deepEqual(gw.calls.pairingProgress.at(-1).body, { pair: "K7QM-4XPA.s3cret-poll-token", found: 2, sent: 2 })
+    await waitFor(() => !existsSync(join(store(home), "backfill-pairing.json")), { timeoutMs: 4000 })
     assert.equal((await runCli(["hook", "claude", "session-start"], { env, input: startInput })).stdout, "")
   })
 
