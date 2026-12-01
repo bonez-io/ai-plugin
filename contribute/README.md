@@ -105,7 +105,7 @@ To cut one:
 2. Run the workflow from `main`: `gh workflow run contribute-release.yml --repo bonez-io/ai-plugin -f version=<VERSION>`.
 
    It builds each program on its own kind of machine with `bun build --compile`, signs the macOS ones ad hoc, runs
-   `--version` on each and the whole test suite against the macOS and Linux ones, then publishes the release with
+   `--version` on each and the fixture upload suite against each compiled program (the POSIX browser-opener test is skipped on Windows), then publishes the release with
    `SHA256SUMS`. It refuses a version that is not the one in the program, or that was already released; a release is
    never marked "latest" (that stays the plugin's).
 3. Point the server at it (its pinned uploader version).

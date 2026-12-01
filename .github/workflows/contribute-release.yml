@@ -26,11 +26,11 @@ env:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
-          - { target: darwin-arm64, runner: macos-14, ext: "" }
-          - { target: darwin-x64, runner: macos-13, ext: "" }
+          - { target: darwin-arm64, runner: macos-15, ext: "" }
+          - { target: darwin-x64, runner: macos-15-intel, ext: "" }
           - { target: linux-x64, runner: ubuntu-latest, ext: "" }
           - { target: linux-arm64, runner: ubuntu-24.04-arm, ext: "" }
           - { target: windows-x64, runner: windows-latest, ext: ".exe" }
@@ -70,13 +70,11 @@ jobs:
       - name: It runs here
         run: |
           set -euo pipefail
-          [ "$("./$OUT" --version | tr -d '\r')" = "${{ inputs.version }}" ]
+          got="$("./$OUT" --version | tr -d '\r')"
+          [ "$got" = "${{ inputs.version }}" ] || { echo "::error::binary printed [$got]"; exit 1; }
 
-      # The whole uploader test suite, against the program as shipped (the fixtures need git and POSIX paths; on
-      # Windows the --version run above is the check).
       - name: Tests against the binary
-        if: matrix.target != 'windows-x64'
-        run: BONEZ_CONTRIBUTE_BIN="$PWD/$OUT" node --test tests/contribute.test.mjs
+        run: BONEZ_CONTRIBUTE_BIN="$OUT" node --test tests/contribute.test.mjs
 
       - uses: actions/upload-artifact@v4
         with:
