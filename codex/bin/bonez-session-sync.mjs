@@ -1010,7 +1010,7 @@ const DEVICE_POLL_FLOOR_MS = Number.isFinite(_parsedPollFloor) && _parsedPollFlo
 async function fetchJson(url, init) {
   let res
   try {
-    res = await fetch(url, init)
+    res = await fetch(url, { ...init, redirect: "error" })
   } catch (err) {
     // fetch's own error says only "fetch failed"; the host it was reaching goes with it.
     if (err && typeof err === "object") err.host = new URL(url).host
@@ -1204,6 +1204,7 @@ function httpHeaders(apiKey, extra) {
 async function presign(gatewayUrl, apiKey, agent, scope) {
   const res = await fetch(`${gatewayUrl}/api/import/presign`, {
     method: "POST",
+    redirect: "error",
     headers: httpHeaders(apiKey, { "content-type": "application/json" }),
     body: JSON.stringify({ agent, scope }),
   })
@@ -1217,9 +1218,29 @@ async function presign(gatewayUrl, apiKey, agent, scope) {
   return { ok: res.ok, status: res.status, json, text }
 }
 
+// Only the configured server itself, or its named storage object. A workspace server from before
+// workspace storage existed could sign for hosted storage: its bucket and key alone are not enough.
+function uploadDestinationAllowed(gateway, { url, bucket, key, workspace_storage_region: region }) {
+  try {
+    const source = new URL(gateway), dest = new URL(url)
+    if (dest.username || dest.password || dest.hash) return false
+    if (dest.origin === source.origin) return true
+    if (typeof key !== "string" || !key.startsWith("imports/") || typeof bucket !== "string" || !/^[a-z0-9][a-z0-9.-]+$/.test(bucket)) return false
+    const path = decodeURIComponent(dest.pathname)
+    if (LOOPBACK_HOSTS.includes(source.hostname)) {
+      return LOOPBACK_HOSTS.includes(dest.hostname) && ["https:", "http:"].includes(dest.protocol) && path === `/${bucket}/${key}`
+    }
+    if (dest.protocol !== "https:" || dest.port) return false
+    const match = /^(?:([a-z0-9.-]+)\.)?s3\.([a-z0-9-]+)\.amazonaws\.com$/.exec(dest.hostname)
+    if (!match || (!BONEZ_OPERATED_HOSTS.has(source.hostname) && match[2] !== region)) return false
+    return match[1] ? match[1] === bucket && path === `/${key}` : path === `/${bucket}/${key}`
+  } catch { return false }
+}
+
 async function putGzip(url, buffer) {
   const res = await fetch(url, {
     method: "PUT",
+    redirect: "error",
     headers: { "content-type": "application/gzip" },
     body: buffer,
   })
@@ -1229,6 +1250,7 @@ async function putGzip(url, buffer) {
 async function completeUpload(gatewayUrl, apiKey, uploadId) {
   const res = await fetch(`${gatewayUrl}/api/import/${uploadId}/complete`, {
     method: "POST",
+    redirect: "error",
     headers: httpHeaders(apiKey, { "content-type": "application/json" }),
   })
   return { ok: res.ok, status: res.status }
@@ -1521,6 +1543,7 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
     pre = await presign(gatewayUrl, bearer, wireAgent, scope)
     if (!pre.ok || !pre.json.upload_id || !pre.json.url) throw httpError(pre.status)
     step = "upload"
+    if (!uploadDestinationAllowed(gatewayUrl, pre.json)) throw new Error("Unverified upload destination. Update the workspace server before sharing sessions.")
     host = new URL(pre.json.url).host
     const put = await putGzip(pre.json.url, gz)
     if (!put.ok) throw httpError(put.status)
@@ -1797,6 +1820,7 @@ async function sessionsCall(cfg, gatewayUrl, id, route, body) {
   try {
     const bearer = await resolveBearer(cfg, gatewayUrl)
     const res = await fetch(`${gatewayUrl}/graph/sessions/${route}`, {
+      redirect: "error",
       method: "POST",
       headers: httpHeaders(bearer, { "content-type": "application/json", "x-bonez-session": id }),
       body: JSON.stringify(body),
@@ -3513,6 +3537,7 @@ export {
   captureGatewayAllowed,
   credentialServer,
   signInMismatch,
+  uploadDestinationAllowed,
   recordUpload,
   withStateLock,
   parseCursorFile,

@@ -1614,6 +1614,17 @@ describe("session saving goes to the Bonez server the person configured, whoever
   })
 })
 
+test("off-server uploads require the workspace storage region and the exact named object", async () => {
+  const { uploadDestinationAllowed: allowed } = await import("../bin/bonez-session-sync.mjs")
+  const gateway = "https://workspace.example", bucket = "workspace-storage", key = "imports/org/user/test.gz"
+  const url = `https://s3.eu-west-1.amazonaws.com/${bucket}/${key}`, p = { bucket, key, url, workspace_storage_region: "eu-west-1" }
+  assert.ok(allowed(gateway, p))
+  assert.ok(allowed(gateway, { ...p, url: `https://${bucket}.${new URL(url).hostname}/${key}` }))
+  for (const change of [{ workspace_storage_region: undefined }, { workspace_storage_region: "us-east-1" }, { bucket: "other" }, { key: `${key}x` }, { url: `https://storage.example/${bucket}/${key}` }]) {
+    assert.equal(allowed(gateway, { ...p, ...change }), false)
+  }
+})
+
 describe("a workspace's own Bonez server: connect, live capture and backfill go there, and nowhere else", () => {
   // An https server under a name that is not Bonez's. The spawned CLI resolves that name to the stub here and
   // no other name at all, writing down any it tried: so "nowhere else" includes Bonez's own servers.
