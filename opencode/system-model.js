@@ -10,16 +10,17 @@ export async function registerSystemModel(ctx) {
   let endpoint
   await ctx.mcp.transform(editor => {
     const server = editor.get("bonez")
-    endpoint = server?.type === "remote" && !server.disabled ? server.url : undefined
+    endpoint = !server ? undefined : server.type === "remote" && !server.disabled ? server.url : null
   })
   const credentials = async () => {
     const configured = connection()
-    if (!endpoint) return configured
+    if (endpoint === undefined) return configured
+    if (!endpoint) return
     const url = new URL(endpoint)
     if (!captureGatewayAllowed(url.origin) || url.username || url.password || url.search || url.hash || url.pathname !== "/mcp") return
     if (configured) return configured.origin === url.origin ? configured : undefined
-    const servers = await ctx.mcp.list({}, { signal: AbortSignal.timeout(600) })
-    const server = servers.find(s => s.name === "bonez" && s.status.status === "connected")
+    const { data } = await ctx.mcp.list({ location: { directory: cwd } }, { signal: AbortSignal.timeout(600) })
+    const server = data.find(s => s.name === "bonez" && s.status.status === "connected")
     if (!server?.integrationID) return
     const active = await ctx.integration.connection.active(server.integrationID)
     const value = active && await ctx.integration.connection.resolve(active)

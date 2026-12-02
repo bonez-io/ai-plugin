@@ -150,7 +150,7 @@ test("OpenCode can use the configured server's own OAuth sign-in, never a token 
   const endpoint = origin + "/mcp", hooks = {}, puts = [], hook = (k, fn) => { hooks[k] = fn }
   await registerSystemModel({ location: { directory: dir },
     mcp: { transform: fn => fn({ get: () => ({ type: "remote", url: endpoint }) }),
-      list: async () => [{ name: "bonez", integrationID: "test", status: { status: "connected" } }] },
+      list: async () => ({ location: { directory: dir }, data: [{ name: "bonez", integrationID: "test", status: { status: "connected" } }] }) },
     integration: { connection: { active: async () => ({}), resolve: async () => ({ type: "oauth", access: `test.${Buffer.from(JSON.stringify({ aud })).toString("base64url")}.test` }) } },
     session: { hook, instructions: { entry: { put: async e => { puts.push(e) } } } }, tool: { hook }, skill: { transform: () => {} } })
   const prompt = () => hooks.prompt({ sessionID: session, prompt: { text: "Start" } })

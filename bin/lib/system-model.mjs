@@ -88,7 +88,11 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     if (process.env.BONEZ_SYSTEM_MODEL === "0") return
     if (!Object.hasOwn(consumers, host) || !formats[event] || typeof session !== "string" || !/^[\w-]{1,128}$/.test(session)) return
     if (event === "PostToolUse" && !refs?.length) return
-    const conn = await credentials()
+    // The host may refresh an expired OAuth credential; its SDK doesn't accept a signal
+    // for credential resolution. A stalled refresh must not stall prompt admission.
+    let timer
+    const conn = await Promise.race([credentials(), new Promise(resolve => { timer = setTimeout(resolve, 750) })])
+      .finally(() => clearTimeout(timer))
     if (!conn) return
     let repo
     if (!refs && cwd) try { repo = originRepo(cwd) } catch { /* not a checkout */ }
