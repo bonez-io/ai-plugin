@@ -1,11 +1,12 @@
 // A minimal MCP client for one tool call over streamable HTTP: initialize, notifications/initialized, tools/call.
 // The gateway answers plain JSON; a server that streams answers as server-sent events is read too.
 // Node built-ins only (Node 18+).
-import { createHash } from "node:crypto"
+import { createHmac, randomBytes } from "node:crypto"
 import { clean, fail, redirected, send } from "./net.mjs"
 
 const PROTOCOL = "2025-06-18"
 const capabilities = new Map()
+const fingerprintKey = randomBytes(32)
 
 // The server answered with an HTTP error (401: the token; 403: scope or role). Not a tool result.
 export class HttpRefusal extends Error {
@@ -38,7 +39,7 @@ function message(res, text, id) {
 export async function callTool(url, token, name, args, consumer = "plugin-push", { signal, sessionLabel, requiresTool } = {}) {
   // The catalog is scoped to the caller's org. A different sign-in on the same origin must
   // discover again before sending task text. Keep only a fingerprint, never the bearer.
-  const key = requiresTool && JSON.stringify([new URL(url).origin, requiresTool, createHash("sha256").update(token).digest("hex")])
+  const key = requiresTool && JSON.stringify([new URL(url).origin, requiresTool, createHmac("sha256", fingerprintKey).update(token).digest("hex")])
   const cached = key && capabilities.get(key)
   const fresh = cached && cached.until > Date.now()
   if (fresh && !cached.available) return undefined
