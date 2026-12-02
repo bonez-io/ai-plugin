@@ -1,8 +1,10 @@
 import { captureOpenCode } from "../bin/bonez-session-sync.mjs"
+import { registerSystemModel } from "./system-model.js"
 
 export default {
   id: "bonez-capture",
-  setup(ctx) {
+  async setup(ctx) {
+    await registerSystemModel(ctx)
     const controller = new AbortController()
     const { signal } = controller
     const events = ctx.event.subscribe({

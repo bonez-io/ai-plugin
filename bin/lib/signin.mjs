@@ -52,6 +52,13 @@ function load(origin) {
   return entry
 }
 
+// Hooks must never launch a device flow, poll a pending login or race a token rotation.
+// Use only an existing, unexpired sign-in for this exact gateway with MCP read access.
+export function savedReadToken(origin) {
+  const entry = readStore()[origin]
+  if (entry?.expires_at > Date.now() && entry.scope?.split(/\s+/).includes("bonez:read")) return entry.access_token
+}
+
 function save(origin, entry) {
   const store = readStore()
   if (entry) store[origin] = entry

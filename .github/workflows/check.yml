@@ -102,6 +102,9 @@ jobs:
       - name: OpenCode completed-turn capture
         run: node --test tests/opencode_capture.test.mjs
 
+      - name: Native System Model hooks and channel listener contracts
+        run: node --test tests/system_model.test.mjs
+
       - name: Package hash tool tests
         run: ./tests/test_package_hash.sh
 
