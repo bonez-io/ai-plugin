@@ -9,12 +9,14 @@ import { createServer } from "node:http"
 import { createServer as createTlsServer } from "node:https"
 
 export function startStubGateway({ tls } = {}) {
-  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [] }
+  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [], orgRepos: [] }
   // The live-session routes answer with these; a test sets them to replay an old gateway (403).
   // `pairing` drives the connect flow's two public routes: each poll of /connect/pairing-result takes
   // the next of `steps` (the last one repeats); `sessions` is the answer, its key returned once.
+  // `orgRepos`: the signed-in organization's repositories (GET /api/me/repositories); null answers 404, as a
+  // server from before the route does. `{ status, body }` answers that.
   const answers = {
-    start: 200, events: 200, authServer: null, pairingProgress: 200,
+    start: 200, events: 200, authServer: null, pairingProgress: 200, orgRepos: null,
     pairing: { create: 201, join: 200, steps: ["waiting"], sessions: null, code: "K7QM-4XPA", secret: "s3cret-poll-token" },
   }
   let uploadSeq = 0
@@ -125,6 +127,13 @@ export function startStubGateway({ tls } = {}) {
         calls.pairingProgress.push({ at: Date.now(), body: JSON.parse(body.toString("utf8") || "{}") })
         res.writeHead(answers.pairingProgress, { "content-type": "application/json" })
         res.end(JSON.stringify(answers.pairingProgress === 200 ? { ok: true } : { code: "not_found" }))
+        return
+      }
+
+      if (req.method === "GET" && req.url === "/api/me/repositories" && answers.orgRepos) {
+        calls.orgRepos.push({ headers: { ...req.headers } })
+        res.writeHead(answers.orgRepos.status ?? 200, { "content-type": "application/json" })
+        res.end(JSON.stringify(answers.orgRepos.body ?? {}))
         return
       }
 

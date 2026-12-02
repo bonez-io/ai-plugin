@@ -370,6 +370,7 @@ Any MCP client that speaks OAuth discovery: point it at your server's streamable
 | `BONEZ_MCP_URL` | No longer read by `.mcp.json` — set the plugin's `bonez_url` option instead (see Install). [Session capture](#session-capture) still reads it, when `BONEZ_GATEWAY_URL` is unset. |
 | `BONEZ_MCP_GATE_DISABLE` | Set to `1` to disable the write permission prompts of the Claude Code and Cursor hook (headless/CI runs). Codex's prompts come from `approval_mode` in `codex/.mcp.json` and ignore it. |
 | `BONEZ_SESSION_SYNC` | Set to `0` to disable [session capture](#session-capture) without uninstalling. |
+| `BONEZ_ORG_SCOPE` | Set to `0` to stop checking whether a folder's repository is one of your organization's (see [Another organization's repository](#another-organizations-repository)). |
 | `BONEZ_GATEWAY_URL` | The Bonez server [session capture](#session-capture) talks to: Bonez's cloud, your workspace's own Bonez server, or a local one (`https://<host>`, or `http://` on this machine). Falls back to `BONEZ_MCP_URL` with `/mcp` stripped, then the server you installed from, then the server your capture key or sign-in is for, then `https://gateway.bonez.io`. A key or sign-in is only ever sent to its own server (see [The server you configured, and no other](#session-capture)). |
 
 ### API key scopes
@@ -417,6 +418,29 @@ is a write; a `preflight` or `dry_run` asks too) and before **every `rules_write
 included, pass through untouched. `BONEZ_MCP_GATE_DISABLE=1` turns the prompts off for headless runs (PowerShell: `$env:BONEZ_MCP_GATE_DISABLE = "1"`). On Windows the hook is `bash "<plugin root>/hooks/gate-write.sh"`, run by Git Bash (see [Windows](#windows)).
 
 Codex has no hook for this and does not need one: its plugin sets `approval_mode = "prompt"` on `memory_save` and `rules_write` in `codex/.mcp.json`, so Codex asks before every call to either (see [OpenAI Codex](#openai-codex)).
+
+In a checkout of a repository your Bonez organization does not have (see the next section), the gate **refuses**
+both calls instead of asking, with the reason, so nothing from that repository is written into your organization.
+
+### Another organization's repository
+
+One Bonez sign-in serves every folder on the computer, but a folder can be a checkout of a repository that belongs
+to someone else: a client's, a demo organization's, an open-source project. Bonez's records and memories are
+your organization's, so in such a folder the plugin keeps the two apart:
+
+- **Session capture** does not upload its sessions or announce them live (`sync.log` says why, and `status`
+  shows the verdict for the folder it runs in).
+- **The recall hooks** send nothing to the server (not the prompt, not file paths) and tell the agent once, at the
+  start and on the first prompt, that Bonez's tools are not for this folder. OpenCode gets the same notice.
+- **The write gate** (Claude Code and Cursor) refuses `memory_save` and `rules_write`.
+
+A folder is your organization's when any of its git remotes (ssh or https, a fork's `upstream` too) is one of the
+repositories the server lists for your organization (`GET /api/me/repositories`, open to any credential of a
+member). The plugin asks with session capture's credential, or the hooks' own read credential, and keeps the list
+for 10 minutes; if the server cannot be reached it uses a list up to a day old, and after a failed lookup it waits
+5 minutes before asking again. When it cannot be told, nothing changes: a folder that is not a git checkout or has
+no remote, an organization with no repository connected yet, a server from before that route, or no list at all.
+To use Bonez in such a repository, an admin connects it to the organization. `BONEZ_ORG_SCOPE=0` turns the check off.
 
 ### Vendor operations
 
@@ -703,7 +727,7 @@ Claude's Read/Edit/Write hook, and Codex's `apply_patch` hook, resolve a reposit
 A teammate who should not install anything can still share their recent sessions: the team's admin shares a link
 from their Bonez server, and the teammate runs the one command it shows (`curl -fsSL <server>/contribute/<token>/run
 | sh`, or `irm …/run.ps1 | iex` on Windows). It runs `bonez-contribute` once: it finds the Claude Code, Codex and
-Cursor sessions from the last 30 days that ran in the team's repositories, removes secrets on the computer with the
+Cursor sessions from the last 30 days that ran in the team's repositories (the one you just finished included), removes secrets on the computer with the
 same readers and redaction as session capture, asks "Send them? [Y/n]", uploads them to that server only, and exits.
 No account, nothing installed, no settings written. Sessions from other folders stay on the computer. Details,
 options and how a release of the programs is cut: [contribute/README.md](contribute/README.md).
@@ -812,6 +836,7 @@ claude --plugin-dir .         # load the working tree for one session
 ./tests/test_gate.sh          # hook gate tests
 ./tests/test_session_sync.sh  # session-capture tests (stub gateway, no network)
 ./tests/test_contribute.sh    # the one-time contribute uploader (stub server, fixture histories, no network)
+./tests/test_org_scope.sh     # another organization's repository: not captured, no recall, writes refused (stub server)
 ./tests/test_package_hash.sh  # plugin tree-hash tests
 ./tests/test_plugin_push.sh   # plugin push tests, API-key and browser sign-in lanes (local fake server, no network)
 ./tests/test_legs.sh          # the plugin creator on the Cursor and Codex legs: tool copies, skill forks, flows

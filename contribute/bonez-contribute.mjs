@@ -32,8 +32,9 @@ import {
   wireAgentFor,
 } from "../bin/bonez-session-sync.mjs"
 import { Scrubber, parseClaudeFile } from "../bin/vendor/agent-import.bundle.mjs"
+import { normalizeRemote, normalizeRepoId, remoteIds } from "../bin/lib/git.mjs"
 
-export const VERSION = "0.1.0"
+export const VERSION = "0.1.1"
 
 const AGENTS = ["claude", "codex", "cursor"]
 const DEFAULT_DAYS = 30
@@ -49,42 +50,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ------------------------------------------------------------------------------------------- repositories
 
-// `host/owner/repo`, lowercase, for a git remote URL: https://host/o/r(.git), http://, ssh://[user@]host[:port]/o/r,
-// git://host/o/r, scp-style [user@]host:o/r. Ports and credentials are dropped; a nested group path is kept
-// (`gitlab.com/group/sub/repo`). Undefined for anything else (a local path, a file:// remote).
-export function normalizeRemote(url) {
-  if (typeof url !== "string") return undefined
-  const u = url.trim()
-  if (!u) return undefined
-  let host
-  let path
-  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/)(.+)$/.exec(u)
-  if (!u.includes("://") && scp) {
-    host = scp[1]
-    path = scp[2]
-  } else {
-    let parsed
-    try {
-      parsed = new URL(u)
-    } catch {
-      return undefined
-    }
-    if (!["https:", "http:", "ssh:", "git:", "git+ssh:", "ssh+git:"].includes(parsed.protocol)) return undefined
-    host = parsed.hostname
-    path = decodeURIComponent(parsed.pathname)
-  }
-  host = host.toLowerCase().replace(/^ssh\.github\.com$/, "github.com")
-  const parts = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, "").split("/").filter(Boolean)
-  if (!host || parts.length < 2 || parts.some((p) => p === "." || p === "..")) return undefined
-  return `${host}/${parts.join("/")}`.toLowerCase()
-}
-
-// The same rule for the ids the server lists (already normalized there; tolerated here with a scheme or `.git`).
-export function normalizeRepoId(id) {
-  if (typeof id !== "string") return undefined
-  const s = id.trim()
-  return s.includes("://") || /^[^/]+@/.test(s) ? normalizeRemote(s) : normalizeRemote(`https://${s}`)
-}
+// The repository rules are the plugin's own (bin/lib/git.mjs), so a session counts as the team's here exactly when
+// capture and the hooks count it as the signed-in organization's.
+export { normalizeRemote, normalizeRepoId }
 
 const remoteCache = new Map()
 // The normalized ids of every remote of the repository holding `dir` (forks have the team's repo as `upstream`).
@@ -94,12 +62,7 @@ export function remoteIdsFor(dir) {
   if (remoteCache.has(dir)) return remoteCache.get(dir)
   let ids = []
   try {
-    if (statSync(dir).isDirectory()) {
-      const out = execFileSync("git", ["-C", dir, "config", "--get-regexp", "^remote\\..*\\.url$"], {
-        encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000, maxBuffer: 65536, windowsHide: true,
-      })
-      ids = [...new Set(out.split("\n").map((l) => normalizeRemote(l.trim().split(/\s+/).slice(1).join(" "))).filter(Boolean))]
-    }
+    if (statSync(dir).isDirectory()) ids = remoteIds(dir, 2000)
   } catch {
     ids = []
   }
@@ -256,7 +219,9 @@ function parseOne(agent, path) {
 export function findSessions({ repos, days }) {
   const wanted = new Set((repos ?? []).map(normalizeRepoId).filter(Boolean))
   const since = Date.now() - days * 86_400_000
-  const { targets } = allBackfillTargets(AGENTS, {}, since)
+  // No quiet period: live capture waits for a transcript to settle, but a person sending once wants the session they
+  // just finished, and one still open goes as it is now (a later run sends it again if it grew).
+  const { targets } = allBackfillTargets(AGENTS, {}, since, { quietMs: 0 })
   const found = []
   let outside = 0
   for (const t of targets) {

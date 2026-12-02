@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, resolve } from "node:path"
-import { gatewayBaseUrl, captureGatewayAllowed } from "../bonez-session-sync.mjs"
+import { gatewayBaseUrl, captureGatewayAllowed, hasCredential, loadConfig, orgVerdict } from "../bonez-session-sync.mjs"
 import { git, originRepo } from "./git.mjs"
 import { applyPatchFiles } from "./apply-patch.mjs"
 import { callTool } from "./mcp.mjs"
@@ -27,6 +27,29 @@ export function connection() {
       origin !== "https://gateway.bonez.io") return
   const token = env.BONEZ_TOKEN || env.BONEZ_API_KEY || (env.BONEZ_SYSTEM_MODEL === "1" && savedReadToken(origin))
   if (typeof token === "string" && token.trim()) return { origin, token: token.trim() }
+}
+
+// Whether `cwd` is a checkout of a repository the signed-in organization does not have (orgVerdict in
+// bonez-session-sync.mjs): asked with session capture's credential when there is one, else with `credentials`
+// (the hook's read credential, or OpenCode's own). `{}` when it cannot be told; callers then do as before.
+export async function folderVerdict(cwd, credentials = connection) {
+  try {
+    if (hasCredential(loadConfig())) return await orgVerdict(cwd)
+    const conn = await credentials()
+    if (!conn) return {}
+    return await orgVerdict(cwd, { gatewayUrl: conn.origin, id: ["read", conn.token], bearer: async () => conn.token })
+  } catch {
+    return {}
+  }
+}
+
+// What the agent is told in such a folder, instead of any Bonez guidance.
+export function outsideNotice({ repo, org }) {
+  const who = org ? `${org}'s Bonez` : "the signed-in Bonez organization"
+  return `This folder is a checkout of ${repo}, which is not one of the repositories of ${who}. ` +
+    "For work in this folder, do not call the Bonez tools: their records and memories belong to another organization, " +
+    "and a memory_save or rules_write here would put this repository's facts into it. " +
+    `If ${repo} should be part of ${who}, an admin connects it in Bonez first.`
 }
 
 function words(text, bytes) {
@@ -94,6 +117,8 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     const conn = await Promise.race([credentials(), new Promise(resolve => { timer = setTimeout(resolve, 750) })])
       .finally(() => clearTimeout(timer))
     if (!conn) return
+    // Another organization's repository: its prompt and file paths are not sent to this one.
+    if (cwd && (await folderVerdict(cwd, async () => conn)).inOrg === false) return
     let repo
     if (!refs && cwd) try { repo = originRepo(cwd) } catch { /* not a checkout */ }
     const args = { session, format: formats[event], ...(refs ? { refs } : { repo, message: prompt?.slice(0, 4000) }) }

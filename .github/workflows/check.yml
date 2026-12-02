@@ -99,6 +99,9 @@ jobs:
       - name: One-time contribute uploader tests
         run: ./tests/test_contribute.sh
 
+      - name: Another organization's repository (capture, recall hook and write gate leave it alone)
+        run: ./tests/test_org_scope.sh
+
       - name: OpenCode completed-turn capture
         run: node --test tests/opencode_capture.test.mjs
 

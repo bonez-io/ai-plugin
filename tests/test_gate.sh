@@ -20,6 +20,11 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$HERE/../hooks/gate-write.sh"
 PLUGIN_DIR="$(cd -- "$HERE/.." && pwd)"
 
+# An empty settings folder, so no case reads this computer's own sign-in (the
+# gate asks the server about the folder only when a credential is set up).
+EMPTY_DATA="$(mktemp -d)"
+trap 'rm -rf "$EMPTY_DATA"' EXIT
+
 pass=0
 fail=0
 
@@ -34,7 +39,7 @@ run_case() {
     local name="$1" payload="$2" expected="$3" expected_tool="${4:-}"
     if (( $# >= 4 )); then shift 4; else shift $#; fi
     local out status
-    out="$(env -i PATH="$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@" bash "$HOOK" <<<"$payload")"
+    out="$(env -i PATH="$PATH" BONEZ_SESSION_SYNC_DATA="$EMPTY_DATA" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$@" bash "$HOOK" <<<"$payload")"
     status=$?
 
     local ok=1
