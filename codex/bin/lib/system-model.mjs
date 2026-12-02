@@ -98,7 +98,7 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     if (!refs && cwd) try { repo = originRepo(cwd) } catch { /* not a checkout */ }
     const args = { session, format: formats[event], ...(refs ? { refs } : { repo, message: prompt?.slice(0, 4000) }) }
     const result = await callTool(`${conn.origin}/mcp`, conn.token, "memory_recall", args, consumers[host], {
-      sessionLabel: session, signal: AbortSignal.timeout(2400), requiresTool: "channel_list",
+      sessionLabel: session, signal: AbortSignal.timeout(event === "UserPromptSubmit" ? 4200 : 2800), requiresTool: "channel_list",
     })
     if (!result || result.isError) return
     const reply = JSON.parse(result.content?.find(part => part.type === "text")?.text)

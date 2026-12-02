@@ -73,6 +73,6 @@ export async function registerSystemModel(ctx) {
   })
 
   const path = fileURLToPath(new URL("../skills/channel-subscribe/SKILL.md", import.meta.url))
-  const [, description, content] = readFileSync(path, "utf8").match(/^---\nname: channel-subscribe\ndescription: (.+)\n---\n([\s\S]*)$/)
+  const [, description, content] = readFileSync(path, "utf8").match(/^---\r?\nname: channel-subscribe\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n([\s\S]*)$/)
   await ctx.skill.transform(editor => editor.add({ id: "channel-subscribe", name: "channel-subscribe", path, description, content }))
 }

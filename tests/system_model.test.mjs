@@ -90,6 +90,9 @@ test("OpenCode retains the last nonempty instruction entry; delivers deltas only
     const old = process.env[k]; process.env[k] = v; t.after(() => old === undefined ? delete process.env[k] : process.env[k] = old)
   }
   requests = []; enabled = true; context = `Prior decision.\n${delta}`
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  const deadlines = t.mock.method(AbortSignal, "timeout")
   const hooks = {}, puts = [], hook = (key, fn) => { hooks[key] = fn }
   await registerSystemModel({ location: { directory: dir }, mcp: { transform: fn => fn({ get: () => ({ type: "remote", url: origin + "/mcp" }) }) }, session: { hook, instructions: { entry: { put: async e => { puts.push(e) } } } },
     tool: { hook }, skill: { transform: fn => fn({ add: skill => assert.equal(skill.name, "channel-subscribe") }) } })
@@ -100,6 +103,7 @@ test("OpenCode retains the last nonempty instruction entry; delivers deltas only
     hooks.context({ sessionID, system }); return system.slice(count).map(s => s.text)
   }
   await prompt()
+  assert.ok(deadlines.mock.calls.some(call => call.arguments[0] === 4200))
   assert.equal(puts.length, 1); assert.equal(puts[0].value, blocks(context).brief)
   assert.deepEqual(drain("other"), []); assert.deepEqual(drain(), [delta]); assert.deepEqual(drain(), [])
   context = ""; await prompt(); context = delta; await prompt()
@@ -109,7 +113,16 @@ test("OpenCode retains the last nonempty instruction entry; delivers deltas only
   const read = { status: "completed", tool: "read", input: { path: "README" }, sessionID: session, result: { content: "original" } }
   await hooks["execute.after"](read); assert.equal(read.result.content, `original\n\n${joined(blocks(context, true))}`)
   await hooks["execute.after"]({ ...read, codemode: true }); assert.deepEqual(drain(), [joined(blocks(context, true))]); assert.deepEqual(drain(), [])
-  enabled = false; requests = []; await prompt(); assert.ok(!requests.some(r => r.body.method === "tools/call")); assert.equal(puts.length, 1)
+  assert.ok(deadlines.mock.calls.some(call => call.arguments[0] === 2800))
+  const methods = () => requests.map(r => r.body.method)
+  assert.equal(methods().filter(m => m === "tools/list").length, 1, "prompts and file touches share discovery")
+  enabled = false; requests = []; now += 300_000; await prompt()
+  assert.ok(methods().includes("tools/list")); assert.ok(!methods().includes("tools/call")); assert.equal(puts.length, 1)
+  enabled = true; requests = []; now += 59_999; await prompt()
+  assert.deepEqual(requests, [], "a negative hit sends neither the task nor a discovery request")
+  now++; await prompt(); assert.deepEqual(methods().slice(-2), ["tools/list", "tools/call"]); assert.equal(puts.length, 2)
+  process.env.BONEZ_API_KEY = "different-account"; enabled = false; requests = []; await prompt()
+  assert.ok(methods().includes("tools/list")); assert.ok(!methods().includes("tools/call"), "account changes cannot inherit a positive hit")
 })
 
 test("listener uses the owned route, bounded wait and caller cursor; only returns validated deliveries", async () => {
