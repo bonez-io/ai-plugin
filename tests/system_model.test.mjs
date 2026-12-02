@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { after, before, test } from "node:test"
+import { callTool } from "../bin/lib/mcp.mjs"
 import { blocks, joined } from "../bin/lib/system-model.mjs"
 import { registerSystemModel } from "../opencode/system-model.js"
 
@@ -123,6 +124,21 @@ test("OpenCode retains the last nonempty instruction entry; delivers deltas only
   now++; await prompt(); assert.deepEqual(methods().slice(-2), ["tools/list", "tools/call"]); assert.equal(puts.length, 2)
   process.env.BONEZ_API_KEY = "different-account"; enabled = false; requests = []; await prompt()
   assert.ok(methods().includes("tools/list")); assert.ok(!methods().includes("tools/call"), "account changes cannot inherit a positive hit")
+})
+
+test("another origin or required tool cannot reuse a warm capability", async t => {
+  const second = createServer(server.listeners("request")[0])
+  await new Promise(resolve => second.listen(0, "127.0.0.1", resolve))
+  t.after(() => { second.closeAllConnections(); second.close() })
+  const probe = (base, requiresTool) => callTool(`${base}/mcp`, "same-caller", "memory_recall", { message: "task" }, "opencode", { requiresTool })
+  enabled = true; requests = []
+  await probe(origin, "channel_list")
+  assert.deepEqual(requests.slice(-2).map(r => r.body.method), ["tools/list", "tools/call"])
+  enabled = false
+  for (const [base, required] of [[origin, "another_tool"], [`http://127.0.0.1:${second.address().port}`, "channel_list"]]) {
+    requests = []; assert.equal(await probe(base, required), undefined)
+    assert.equal(requests.at(-1).body.method, "tools/list"); assert.ok(!requests.some(r => r.body.method === "tools/call"))
+  }
 })
 
 test("listener uses the owned route, bounded wait and caller cursor; only returns validated deliveries", async () => {
