@@ -501,7 +501,7 @@ describe("the agent pointers in the commands", () => {
 
 describe("standalone capture and memory hooks", () => {
   for (const leg of ["codex", "cursor"]) {
-    for (const file of ["bin/bonez-session-sync.mjs", "bin/vendor/agent-import.bundle.mjs", "bin/bonez-recall-hook.mjs"]) {
+    for (const file of ["bin/bonez-session-sync.mjs", "bin/vendor/agent-import.bundle.mjs", "bin/bonez-recall-hook.mjs", "bin/bonez-channel-listen.mjs", "bin/lib/system-model.mjs"]) {
       test(leg + " ships " + file, () => assert.equal(read(leg, file), read(file)))
     }
   }
@@ -591,9 +591,9 @@ describe("the session seed, over each harness's own sign-in", () => {
   // first turn starts (codex-rs/core/src/session/turn.rs) and waits for the MCP server (core/src/hook_mcp_executor.rs,
   // McpToolStartup::Wait): once per session, on Codex's own sign-in. Its plain-text answer is model context
   // (hooks/src/events/session_start.rs).
-  test("Codex seeds a session once, with an mcp_tool SessionStart hook on its own bonez server; no prompt hook", () => {
+  test("Codex keeps the host seed and runs a bounded command for subsequent prompt context", () => {
     const hooks = JSON.parse(read("codex", "hooks/hooks.json")).hooks
-    assert.equal(hooks.UserPromptSubmit, undefined)
+    assert.match(hooks.UserPromptSubmit[0].hooks[0].commandWindows, /bonez-recall-hook\.mjs.*codex/)
     const seeds = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((g) =>
       g.hooks.filter((h) => h.type === "mcp_tool").map((h) => ({ event, matcher: g.matcher, ...h }))))
     assert.deepEqual(seeds, [{ event: "SessionStart", matcher: "^(startup|clear)$", type: "mcp_tool", server: "bonez",
@@ -616,9 +616,7 @@ describe("the session seed, over each harness's own sign-in", () => {
     assert.match(read("cursor", "rules", "bonez.mdc"), /When the work needs project context[^\n]*call `memory_recall\(\{repo, message\}\)` once/)
   })
 
-  test("no recall hook calls the network or reads a stored credential", async () => {
-    const source = read("bin", "bonez-recall-hook.mjs")
-    for (const gone of ["plugin-login", "apiKey", "callTool", "fetch("]) assert.ok(!source.includes(gone), gone)
+  test("a capture-only credential never authorizes hook reads", async () => {
     const { createServer } = await import("node:http")
     const { spawn } = await import("node:child_process")
     const { writeFileSync } = await import("node:fs")
@@ -637,7 +635,7 @@ describe("the session seed, over each harness's own sign-in", () => {
       ]) {
         const out = await new Promise((done) => {
           const child = spawn(cmd[0], cmd[1], { cwd: scratch, env: { ...process.env, HOME: scratch, BONEZ_SESSION_SYNC_DATA: scratch,
-            BONEZ_GATEWAY_URL: `http://127.0.0.1:${server.address().port}` } })
+            BONEZ_TOKEN: "", BONEZ_API_KEY: "", BONEZ_SYSTEM_MODEL: "", BONEZ_URL: "", BONEZ_GATEWAY_URL: `http://127.0.0.1:${server.address().port}` } })
           let text = ""
           child.stdout.on("data", (c) => (text += c))
           child.on("close", () => done(text))

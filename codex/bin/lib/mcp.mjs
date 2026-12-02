@@ -33,15 +33,16 @@ function message(res, text, id) {
 }
 
 // Calls the tool `name` with `args` and returns the tool's result ({content: [...], isError}).
-export async function callTool(url, token, name, args, consumer = "plugin-push") {
+export async function callTool(url, token, name, args, consumer = "plugin-push", { signal, sessionLabel, requiresTool } = {}) {
   const headers = {
     authorization: `Bearer ${token}`,
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
     "x-bonez-mcp-consumer": consumer,
+    ...(sessionLabel && { "x-bonez-session": sessionLabel }),
   }
   const post = async (body) => {
-    const { res, text } = await send(url, { method: "POST", headers, body: JSON.stringify(body) })
+    const { res, text } = await send(url, { method: "POST", headers, body: JSON.stringify(body), ...(signal && { signal }) })
     if (redirected(res)) fail(3, `${url} redirected the request (HTTP ${res.status}); not following it with your sign-in. Check BONEZ_URL`)
     if (res.status >= 400) throw new HttpRefusal(res.status, res.headers.get("www-authenticate") ?? "", text)
     return { res, text }
@@ -54,12 +55,17 @@ export async function callTool(url, token, name, args, consumer = "plugin-push")
 
   const hello = await post({
     jsonrpc: "2.0", id: 1, method: "initialize",
-    params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "bonez-plugin-push", version: "1" } },
+    params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: consumer === "plugin-push" ? "bonez-plugin-push" : consumer, version: "1" } },
   })
   const agreed = result(hello, 1, "initialize")
   const session = hello.res.headers.get("mcp-session-id")
   if (session) headers["mcp-session-id"] = session
   headers["mcp-protocol-version"] = agreed.protocolVersion ?? PROTOCOL
   await post({ jsonrpc: "2.0", method: "notifications/initialized" })
+  if (requiresTool) {
+    // memory_recall itself exists on older and feature-disabled gateways. Discover before sending a task.
+    const catalog = result(await post({ jsonrpc: "2.0", id: 3, method: "tools/list" }), 3, "tools/list")
+    if (!catalog.tools?.some(tool => tool.name === requiresTool)) return undefined
+  }
   return result(await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }), 2, name)
 }

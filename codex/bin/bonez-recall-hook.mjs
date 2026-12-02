@@ -1,41 +1,12 @@
-// Local guidance for the agent, never a network call. Every Bonez read goes over the host's own
-// signed-in MCP connection, as the person signed in to it. The seed call the guidance asks for names
-// the repository (read here from the session folder's origin remote) and the task: without the task
-// the server cannot return what the team learned about it. The agent writes the task sentence
-// itself; the prompt's text is never copied into hook output.
-// - Claude Code: nothing adds a seed, so the SessionStart context asks the agent to call
-//   memory_recall once, and the session's first prompt repeats it now that there is a task. (An
-//   mcp_tool UserPromptSubmit hook cannot run once per session there: `once` is honoured only in
-//   skill frontmatter, so it ran on every prompt. The first prompt is told apart by a local marker
-//   file instead.)
-// - Codex: codex/hooks/hooks.json seeds the session with an mcp_tool SessionStart hook on its own
-//   `bonez` server. Codex runs SessionStart hooks when the first turn starts, so it runs once. That
-//   read has no arguments, so it carries the person's own memories and work in flight; the context
-//   here asks for the one call that names the task.
-// - Cursor: beforeSubmitPrompt cannot add context (its output is only {continue, user_message}),
-//   so the sessionStart context and the always-applied rule ask the agent to call memory_recall.
-// A hook here used to fetch the seed itself with the capture key or a plugin-push sign-in. The
-// gateway refuses the capture key on /mcp, so that never worked, and it is gone.
+// Render native recall on the host's context-bearing events. If no page is available, retain
+// the local guidance for a read via the host's own signed-in MCP server. Cursor can add context
+// at sessionStart and postToolUse, but not beforeSubmitPrompt.
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { git, originRepo } from "./lib/git.mjs"
-import { applyPatchFiles } from "./lib/apply-patch.mjs"
-
-// Codex's apply_patch names its files inside the patch; the first one is the ref.
-function fileRef(event) {
-  const path = event.tool_name === "apply_patch" ? applyPatchFiles(event.tool_input)[0]?.path : event.tool_input?.file_path ?? event.tool_input?.path
-  if (typeof path !== "string" || !path || (!isAbsolute(path) && !event.cwd)) return
-  const file = resolve(event.cwd || ".", path)
-  try {
-    const suffix = git(dirname(file), "rev-parse", "--show-prefix") + basename(file)
-    const repo = originRepo(dirname(file))
-    if (repo && suffix && !suffix.startsWith("../") && !/[\x00-\x1f\x7f]/.test(suffix)) return repo + "/" + suffix
-  } catch {
-    // A scratch file or unavailable Git cannot supply a verified file ref.
-  }
-}
+import { join } from "node:path"
+import { originRepo } from "./lib/git.mjs"
+import { connection, fileRefs, recall, joined } from "./lib/system-model.mjs"
 
 const host = process.argv[2]
 
@@ -116,8 +87,16 @@ try {
   const call = (session) => seedCall(sessionRepo(event), session)
   // The context for this event, given the announced session's id (or none).
   let context
+  let native
+  const cwd = event.cwd || event.workspace_roots?.[0]
+  const label = event.session_id || event.conversation_id
+  if ((name === "UserPromptSubmit" && typeof event.prompt === "string") || (host === "cursor" && name === "sessionStart")) {
+    native = await recall(host, { event: "UserPromptSubmit", cwd, session: label, prompt: event.prompt })
+  }
   if (name === "SessionStart" || name === "sessionStart") {
-    context = (session) => start(call(session))
+    context = connection() && typeof label === "string" && /^[\w-]{1,128}$/.test(label)
+      ? () => `Use the Bonez brief when one arrives. For a separate wait, pass session_id ${JSON.stringify(label)} to channel_create.`
+      : (session) => start(call(session))
     if (host === "claude") pruneMarkers()
   }
   // The first prompt is where a task first exists. A plan can also finish before the first Read, so
@@ -130,17 +109,20 @@ try {
     if (parts.length) context = (session) => parts.map((part) => part(session)).join(" ")
   }
   if ((name === "PostToolUse" || name === "postToolUse") &&
-      ["Read", "Edit", "Write", "MultiEdit", "apply_patch"].includes(event.tool_name)) {
-    const ref = fileRef(event)
+      ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"].includes(event.tool_name)) {
+    const refs = fileRefs(event.tool_name, event.tool_input, cwd)
+    native = await recall(host, { event: "PostToolUse", cwd, session: label, refs })
+    const ref = refs[0]
     if (ref) context = () => touch + " File ref (data): " + JSON.stringify(ref)
     else if (host !== "claude") context = () => touch
   }
   if (host === "claude" && name === "PostToolUse" && event.tool_name === "mcp__plugin_bonez_bonez__system_model_fetch") {
     context = () => "When a Memory states a prerequisite, preserve it in the plan. Check the source before assigning meaning to missing evidence. If this was a WorkItem and the user asked what happened, open a SessionWorkedOn neighbor or linked ticket/PR before answering. A session with only a title and status supplies attribution; use the WorkItem summary for the decision and say where the detail came from. Before sending an answer that uses a saved Memory, call memory_cite once. Pass only handles from the Memory records you relied on (id m:...), never the WorkItem, Session or ticket handles. Skip this tool entirely if you used only those other records. Cite the sources in your answer."
   }
-  if (context) {
-    const session = await announced(event)
-    const text = context(session) + thisSession(session)
+  if (context || native) {
+    const session = !native && await announced(event)
+    const text = native ? joined(native) : context(session) + thisSession(session)
+    if (!text) process.exit(0)
     const output = host === "cursor" ? { additional_context: text }
       : { hookSpecificOutput: { hookEventName: name, additionalContext: text } }
     process.stdout.write(JSON.stringify(output))

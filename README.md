@@ -150,7 +150,7 @@ Guidance ports:
   but `creating-a-plugin` and `new-plugin`) compressed into always-in-context guidance. Copy to `~/.codex/AGENTS.md` (global) or
   `<repo>/AGENTS.md` (one repo); Codex concatenates whichever it finds up the
   directory tree.
-- [`codex/skills/`](codex/skills/) — the same 12 skills, ported ~verbatim, plus
+- [`codex/skills/`](codex/skills/) — the same skills, ported ~verbatim, plus
   `new-plugin` (the plugin creator, see below), because Codex turns out to support the same on-demand `SKILL.md` format
   Claude Code does. Copy the directory to `~/.agents/skills/` (user-wide) or
   `<repo>/.agents/skills/` (checked into a repo) — **not** `~/.codex/skills`,
@@ -187,7 +187,7 @@ added by hand from `codex/config.toml` has no prompts until you uncomment the st
 ### Cursor
 
 Cursor has its own plugin marketplace, and this repo is a Cursor plugin — one
-install brings the MCP server, the 12 skills, an always-apply rule, the commands (`/bonez-context`, `/bonez-search`,
+install brings the MCP server, the shared skills, an always-apply rule, the commands (`/bonez-context`, `/bonez-search`,
 `/bonez-agents`, `/bonez-new-plugin`), and the write gate. `cursor/mcp.json` carries a literal `https://gateway.bonez.io/mcp` URL and pins Bonez's own OAuth client (Cursor expands no `${VAR}`); the install page's script copies it and swaps in its server's address and client (see [Which sign-in client](#which-sign-in-client)). By hand, edit its `url` and `auth.CLIENT_ID`; that path has not been tested here.
 
 **From the marketplace** (once listed): Command Palette -> `Cursor: Open Plugin
@@ -216,7 +216,7 @@ every part is discovered without configuration:
 | --- | --- | --- |
 | Manifest | `cursor/.cursor-plugin/plugin.json` | name, version, author |
 | MCP server | `cursor/mcp.json` | OAuth by default |
-| Skills | `cursor/skills/` | the same 12 `SKILL.md` files, byte-identical to `skills/` (CI-enforced), except `creating-a-plugin/SKILL.md`, whose tool paths are relative to the skill folder because Cursor has no plugin-root variable |
+| Skills | `cursor/skills/` | the same `SKILL.md` files, byte-identical to `skills/` (CI-enforced), except `creating-a-plugin/SKILL.md`, whose tool paths are relative to the skill folder because Cursor has no plugin-root variable |
 | Rule | `cursor/rules/bonez.mdc` | an always-apply rule (`alwaysApply: true`): reach for Bonez before non-trivial work, suggest agents for recurring work (see [Proactive use](#proactive-use)) |
 | Commands | `cursor/commands/` | `/bonez-context`, `/bonez-search`, `/bonez-agents`, `/bonez-new-plugin` |
 | Tools | `cursor/bin/` | byte copies of `bin/bonez-package-hash.mjs`, `bin/bonez-plugin-push.mjs` and `bin/lib/` (for `/bonez-new-plugin`), and of the session-capture helper (CI-enforced) |
@@ -686,11 +686,15 @@ than three days is swept at the next start.
 
 **Codex leg:** the plugin bundles SessionStart, PostToolUse and SessionEnd hooks. Codex skips a plugin's hooks until you trust them: open `/hooks` (CLI) or **Review hooks** (app) and approve Bonez after installing, and again after **every** update. Codex records the approval against the hook definitions and a hash of every file in the plugin folder (`codex-rs/hooks/src/engine/plugin_fingerprint.rs`), so any new version, even one whose hooks did not change, turns capture and the seed off until you approve again; Codex warns about it at startup, and Bonez's session-start lines in Codex repeat it. Remove any manually copied Bonez capture entries from older installs to avoid duplicate triggers. Upload still requires capture to be on (the offer's link, `on`, or `login`).
 
-**Recall in Claude Code, Codex and Cursor:** The Bonez seed is your memories, work in flight, and what is relevant to this repo. Every Bonez read goes over the tool's own signed-in Bonez connection, never over a key stored by the plugin; the session-capture key is upload-only and the server refuses it for reads.
+### Native System Model context and live entity updates
 
-- **Claude Code:** no hook fetches the seed. The session-start guidance asks the agent to call `memory_recall` once, when the work depends on project context, with the repository (`repo`, read locally from the origin remote of the session's folder) and the task in one sentence (`message`). The task is what lets the server return what the team learned about it; a call with no arguments returns none of that. The session's first prompt repeats the reminder, now that there is a task; later prompts add nothing unless they name a file path. The hook tells the first prompt apart by an empty marker file per session (in the plugin's data folder, removed after three days), and never copies the prompt's text into its output: the agent writes the sentence. A plugin can't run a Claude Code hook once per session (`once` works only in skill frontmatter), so a prompt hook that called the server would run, and hold up the prompt, on every prompt.
-- **Codex:** an `mcp_tool` SessionStart hook calls `memory_recall` on Codex's own `bonez` server and adds the answer to the agent's context. Codex runs SessionStart hooks when the session's first turn starts, so it runs once per session (and again after `/clear`), never on later prompts, and opening Codex without typing reads nothing. That read has no arguments, so it loads your own memories and work in flight before the task exists; the session-start guidance then asks the agent for one `memory_recall` call with `repo` and `message` once the task is known, which adds what the team learned about it. The hook gives up after five seconds; the guidance asks for that call either way. Like every Codex hook it runs only once you trust the plugin's hooks (`/hooks`).
-- **Cursor:** Cursor's prompt hook can't add context (`beforeSubmitPrompt` returns only `continue` and `user_message`), so there is no seed hook. The session-start context and the always-applied rule (`cursor/rules/bonez.mdc`) ask the agent to call `memory_recall` once, with `repo` and `message`, when the work needs project context. The recall hook itself makes no network call.
+In the full plugin, Claude Code, Codex and OpenCode call `memory_recall` on prompts and file touches. Cursor can inject context at `sessionStart` and after a file tool, but cannot add it in `beforeSubmitPrompt`; its initial seed names the repo rather than a prompt. A hook supplies the host session label, the repo and up to 4,000 characters of the task on a prompt, or repo-qualified paths on a file touch. The gateway binds those entities and returns both relevant context and any pending `<bonez_entity_update>`. The plugin caps the combined context at 8,500 UTF-8 bytes. OpenCode keeps the brief as a session instruction and delivers updates once. These reads are independent of transcript capture.
+
+**Connection.** OpenCode can use the connected `bonez` MCP server’s OAuth token when its audience matches the endpoint. Standalone commands (including the background listener) do not have access to a host's private MCP login. Supply a read-scoped `BONEZ_API_KEY` or `BONEZ_TOKEN` in the harness environment, or set `BONEZ_SYSTEM_MODEL=1` to use an existing, unexpired `bonez:read` plugin CLI sign-in for that gateway. Use the same Bonez account as the host. The helper does not start a sign-in or use a capture credential. Set `BONEZ_URL` to your gateway, or use the existing `bonez_url` plugin option, gateway/MCP environment settings, or installer-selected server. Conflicting explicit addresses disable the hook.
+
+For an environment bearer on a self-hosted server, also set `BONEZ_URL` (or `BONEZ_GATEWAY_URL` / `BONEZ_MCP_URL`) to its intended destination. A plugin option alone cannot redirect a global credential. Set `BONEZ_SYSTEM_MODEL=0` to disable these automatic reads. The host’s normal MCP tools still work without a separate hook credential. In that case the full plugin retains its local recall guidance and Codex’s host-authenticated start-of-session seed. The hook-free directory packages provide remote tools only.
+
+For an explicit background wait, use the `channel-subscribe` skill or run `node <plugin root>/bin/bonez-channel-listen.mjs <channel_id> --since-seq <last_seen_seq> --timeout 60` in the background. `channel_create` supplies both starting values. Re-arm from `next_since_seq` on a delivery or timeout. No output means there is no confirmed cursor to advance.
 
 Claude's Read/Edit/Write hook, and Codex's `apply_patch` hook, resolve a repository file locally and supply its System Model ref so the model can recall relevant records. The guidance asks for `message` (the current task in one sentence) next to `refs`, so file recall can match what the team learned to the task; on a server that does not take `message` with `refs`, the agent sends the refs alone. Scratch files outside a repository produce no recall hint. File-tool guidance and the session-context skill direct the agent to look up a repo-qualified file, ticket or PR, fetch the relevant WorkItem and inspect its evidence. Agents using shell tools follow the same skill. Only a memory used in an answer should be reported through `memory_cite`. A server released before the memory tools has no `memory_recall` or `memory_cite`; there, the agent finds the record with that server's search and fetch tools, and the fetched record carries its attached memories. Signing a coding tool in to Bonez does not turn on session capture: capture needs its own consent.
 
@@ -768,7 +772,7 @@ its paths use `/` on every OS, so a folder built on Windows gets the gateway's h
 ```
 .claude-plugin/   plugin.json + marketplace.json (this repo IS its marketplace)
 .mcp.json         the bonez MCP server (URL from the plugin's bonez_url option, OAuth by default)
-skills/           12 skills
+skills/           shared coding-agent skills, including channel-subscribe
 commands/         /bonez:context, /bonez:search, /bonez:connect, /bonez:agents, /bonez:new-plugin
 hooks/            PreToolUse write gate (memory_save / rules_write) + SessionEnd session-capture hook
 bin/              bonez-session-sync.mjs (session capture, `connect`, and `install-ui`: the installer's one full-screen
