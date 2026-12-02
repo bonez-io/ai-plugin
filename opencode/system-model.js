@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url"
 import { readFileSync } from "node:fs"
-import { connection, fileRefs, recall, joined } from "../bin/lib/system-model.mjs"
+import { connection, fileRefs, folderVerdict, outsideNotice, recall, joined } from "../bin/lib/system-model.mjs"
 import { captureGatewayAllowed } from "../bin/bonez-session-sync.mjs"
 
 export async function registerSystemModel(ctx) {
@@ -39,6 +39,17 @@ export async function registerSystemModel(ctx) {
   }
 
   await ctx.session.hook("prompt", async ({ sessionID, prompt }) => {
+    // Another organization's repository: no recall (recall() refuses it too), and the agent is told why once.
+    const verdict = await folderVerdict(cwd, credentials)
+    if (verdict.inOrg === false) {
+      if (latest.has(sessionID)) return
+      const notice = outsideNotice(verdict)
+      latest.set(sessionID, notice)
+      if (latest.size > 300) latest.delete(latest.keys().next().value)
+      await ctx.session.instructions.entry.put({ sessionID, key: "bonez-system-model", value: notice },
+        { signal: AbortSignal.timeout(1000) }).catch(() => {})
+      return
+    }
     const page = await recall("opencode", { session: sessionID, event: "UserPromptSubmit", prompt: prompt.text, cwd }, credentials)
     if (!page) return
     enqueue(sessionID, page.update)

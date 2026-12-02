@@ -13,7 +13,9 @@ it, and deletes it. The program:
 1. asks the server which repositories the team works in, and how many days back to look (usually 30);
 2. finds the Claude Code, Codex and Cursor sessions on this computer from that window whose working directory is
    a checkout of one of those repositories (any of its git remotes, ssh or https form, so a fork with the team's
-   repository as `upstream` counts too). Sub-agent transcripts are part of their session and are not counted;
+   repository as `upstream` counts too). A session that ended a moment ago, or is still open, counts too: it goes as
+   it is, and a later run sends it again if it grew. Sub-agent transcripts are part of their session and are not
+   counted;
 3. removes secrets on this computer (API keys, tokens, private keys, passwords, connection strings), with the same
    readers and redaction as the plugin's session capture;
 4. says what it found and asks:

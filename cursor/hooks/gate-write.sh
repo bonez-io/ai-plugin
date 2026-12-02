@@ -6,7 +6,8 @@
 #                commands, which are binding guidance mounted into every session.
 #
 # Both are write tools whatever the input, so every call prompts: the hook
-# returns `permissionDecision: "ask"`. Once the user allow-lists a tool, this is
+# returns `permissionDecision: "ask"` — or "deny" when the folder is a checkout
+# of a repository the signed-in organization does not have (see below). Once the user allow-lists a tool, this is
 # what brings the prompt back. `rules_read` and the other tools are not matched
 # and fall through to normal permission flow, as does anything it cannot parse.
 #
@@ -140,6 +141,25 @@ else
     target="durable memory in the org's System Model"
 fi
 reason="bonez $tool writes to $target — approve to run."
+
+# A write from a checkout of a repository the signed-in organization does not
+# have would land in the wrong organization, so it is refused, not asked. One
+# sign-in serves every folder; bin/bonez-scope-check.mjs asks the server which
+# repositories the organization has (cached) and prints the refusal, already
+# escaped for a JSON string, only when this folder is not one of them. No
+# answer, no Node or no checker: nothing changes, the call is asked as before.
+decision="ask"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+checker="$script_dir/../bin/bonez-scope-check.mjs"
+if [[ -n "$script_dir" && -f "$checker" ]] && command -v node >/dev/null 2>&1; then
+    refusal="$(printf '%s' "$input" | node "$checker" 2>/dev/null)"
+    # Only text the checker escaped itself: no raw quote, no control characters.
+    if [[ -n "$refusal" && "$refusal" != *[[:cntrl:]]* && ! "$refusal" =~ (^|[^\\])\" ]]; then
+        decision="deny"
+        reason="$refusal"
+    fi
+fi
+
 if [[ "$protocol" == "cursor" ]]; then
     # Cursor's beforeMCPExecution contract: a flat object with
     # `permission`, plus the two message fields it renders. "ask" is
@@ -151,10 +171,10 @@ if [[ "$protocol" == "cursor" ]]; then
     # emitted because an unknown key is ignored either way, whereas
     # guessing wrong silently drops the explanation shown to the human.
     # `permission` — the field that actually gates the call — is agreed.
-    printf '{"permission":"ask","userMessage":"%s","agentMessage":"%s","user_message":"%s","agent_message":"%s"}' \
-        "$reason" "$reason" "$reason" "$reason"
+    printf '{"permission":"%s","userMessage":"%s","agentMessage":"%s","user_message":"%s","agent_message":"%s"}' \
+        "$decision" "$reason" "$reason" "$reason" "$reason"
 else
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}' "$reason"
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}' "$decision" "$reason"
 fi
 
 exit 0

@@ -236,6 +236,15 @@ describe("contribute: one-time sharing of coding sessions through a team's link"
     assert.deepEqual([gw.calls.found.length, gw.calls.presign.length, gw.calls.put.length, gw.calls.complete.length], [0, 0, 0, 0])
   })
 
+  test("a session written seconds ago is found: live capture's quiet period does not apply", async () => {
+    setup()
+    write(join(h.home, ".claude", "projects", slug(h.api), "c-api-just-now.jsonl"), fixture("claude-transcript.jsonl", h.api), 5_000)
+    // The other tests turn the quiet period off; this one keeps capture's default.
+    const res = await run(args("--dry-run"), opts({ BONEZ_SESSION_SYNC_QUIET_MS: "" }))
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /Found 6 sessions in 2 Acme repositories/)
+  })
+
   test("with no terminal to ask in and no --yes, it is a dry run that says how to send", async () => {
     setup()
     const res = await run(args(), opts())

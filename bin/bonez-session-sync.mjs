@@ -65,7 +65,7 @@ import {
   walkFiles,
 } from "./vendor/agent-import.bundle.mjs"
 import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
-import { git, originRepo } from "./lib/git.mjs"
+import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
@@ -859,7 +859,7 @@ function isSidechainTranscript(path) {
 // The staleness rule itself, shared by every catch-up leg. It is the subtle part of all of
 // this, so it lives in exactly one place: a second copy is a second chance to get it wrong.
 // `files` replaces the walk of `root` (Codex's rollouts live under two roots, in two formats).
-function staleTranscriptTargets(root, { excludeId, state, cap, match = () => true, idOf = transcriptId, since = 0, files: given }) {
+function staleTranscriptTargets(root, { excludeId, state, cap, match = () => true, idOf = transcriptId, since = 0, files: given, quietMs = CATCHUP_QUIET_MS }) {
   if (!given && (!root || !existsSync(root))) return []
   const files = (given ?? walkFiles(root, (p) => p.endsWith(".jsonl") && match(p))).filter(
     (p) => !excludeId || !p.endsWith(`${excludeId}.jsonl`),
@@ -883,7 +883,7 @@ function staleTranscriptTargets(root, { excludeId, state, cap, match = () => tru
       // drops the ones where the mtime moved but the content did not.
       if (prev && mtime <= (prev.lastUploadedAt ?? 0)) return null
       if (mtime < since) return null // older than the caller asked for (`backfill --since-days`)
-      if (Date.now() - mtime < CATCHUP_QUIET_MS) return null // probably still running
+      if (Date.now() - mtime < quietMs) return null // probably still running
       if (isSidechainTranscript(p)) return null // read only for the stale ones
       return { transcriptPath: p, sessionId: id, mtime }
     })
@@ -941,8 +941,8 @@ function findClaudeCatchupTargets(currentSessionId, workspaceRoot, state) {
 // `backfill` sweeps EVERY project directory, not just the current workspace — the whole point
 // is the history a per-workspace drip can never reach. Same staleness rule, no cap here (the
 // caller batches), and no current session to exclude.
-function findClaudeBackfillTargets(state, since = 0) {
-  return staleTranscriptTargets(join(HOME, ".claude", "projects"), { excludeId: null, state, cap: 0, since })
+function findClaudeBackfillTargets(state, since = 0, quietMs) {
+  return staleTranscriptTargets(join(HOME, ".claude", "projects"), { excludeId: null, state, cap: 0, since, quietMs })
 }
 
 // A transcript's session id is its file name, except for Codex, whose rollout files are named
@@ -956,21 +956,22 @@ const codexTranscriptId = (p) => transcriptId(p).match(UUID_TAIL_RE)?.[1] ?? tra
 // Every harness's history, for `backfill`. Cursor keeps other files under projects/,
 // so only its agent-transcripts count.
 const BACKFILL_AGENTS = ["claude", "codex", "cursor"]
-function findBackfillTargets(agent, state, since = 0) {
-  if (agent === "claude") return findClaudeBackfillTargets(state, since)
+function findBackfillTargets(agent, state, since = 0, quietMs) {
+  if (agent === "claude") return findClaudeBackfillTargets(state, since, quietMs)
   if (agent === "codex") {
     // Compressed rollouts this Node cannot read are left out here, and counted by unreadableCodexRollouts.
     const files = codexRollouts().filter((p) => zstdDecompress || !isZst(p))
-    return staleTranscriptTargets(null, { excludeId: null, state, cap: 0, idOf: codexTranscriptId, since, files })
+    return staleTranscriptTargets(null, { excludeId: null, state, cap: 0, idOf: codexTranscriptId, since, files, quietMs })
   }
   return staleTranscriptTargets(join(HOME, ".cursor", "projects"), {
-    excludeId: null, state, cap: 0, match: (p) => /[\\/]agent-transcripts[\\/]/.test(p), since,
+    excludeId: null, state, cap: 0, match: (p) => /[\\/]agent-transcripts[\\/]/.test(p), since, quietMs,
   })
 }
 
-// Every harness's backfill targets in one list, newest first.
-function allBackfillTargets(agents, state, since = 0) {
-  const perAgent = agents.map((agent) => ({ agent, targets: findBackfillTargets(agent, state, since) }))
+// Every harness's backfill targets in one list, newest first. `quietMs` overrides how long a
+// transcript must sit unchanged before it counts (a one-time send wants the session just finished).
+function allBackfillTargets(agents, state, since = 0, { quietMs } = {}) {
+  const perAgent = agents.map((agent) => ({ agent, targets: findBackfillTargets(agent, state, since, quietMs) }))
   const targets = perAgent
     .flatMap(({ agent, targets: ts }) => ts.map((t) => ({ ...t, agent })))
     .sort((a, b) => b.mtime - a.mtime)
@@ -1194,6 +1195,115 @@ async function resolveBearer(cfg, gatewayUrl) {
   cfg.oauth = fresh
   return fresh.accessToken
 }
+
+// ----------------------------------------------------------- the signed-in organization's repositories
+//
+// One sign-in serves every folder on this computer, but a folder can be a checkout of another
+// organization's repository: a client's, a demo's, an open-source one. Its sessions must not be sent to
+// the signed-in organization, and its agent must not read or save that organization's memory as if it
+// were about this repository. So the server is asked which repositories the organization has
+// (GET /api/me/repositories, open to any credential of a member, upload-only ones included), and a folder
+// counts as the organization's when any of its git remotes is one of them (a fork with the organization's
+// repository as `upstream` counts too).
+//
+// It cannot always be told, and then nothing changes from before: a folder that is no checkout or has no
+// remote, a server from before the route (404, or 403 on an upload-only credential), an organization that
+// has no repository connected yet, or no answer and no earlier list. BONEZ_ORG_SCOPE=0 turns the check off.
+//
+// The list is kept per server and credential for ORG_SCOPE_TTL_MS, so the hooks' fast path reads a file;
+// when the server cannot be reached, a list up to ORG_SCOPE_STALE_MS old still answers.
+const ORG_SCOPE_TTL_MS = 10 * 60_000
+const ORG_SCOPE_STALE_MS = 24 * 3600_000
+// After a failed lookup, the next one waits this long: a server that is down must not cost every hook call a wait.
+const ORG_SCOPE_RETRY_MS = 5 * 60_000
+const ORG_SCOPE_TIMEOUT_MS = 2_500
+const orgScopePath = () => join(dataDir(), "org-scope.json")
+
+// Which credential a cached list belongs to, without storing the credential: signing in again (or as
+// someone else) writes a new `installedAt`, so the old list is never read for the new sign-in.
+function credentialFingerprint(gatewayUrl, id) {
+  return createHash("sha256").update(JSON.stringify([gatewayUrl, id])).digest("hex").slice(0, 32)
+}
+const captureCredentialId = (cfg) =>
+  cfg.apiKey ? ["key", cfg.apiKey] : ["oauth", cfg.installedAt ?? null, cfg.oauth?.issuer ?? null, cfg.oauth?.clientId ?? null]
+
+async function fetchOrgScope(gatewayUrl, bearer) {
+  const res = await fetch(`${gatewayUrl}/api/me/repositories`, {
+    redirect: "error",
+    headers: httpHeaders(bearer, { accept: "application/json" }),
+    signal: AbortSignal.timeout(ORG_SCOPE_TIMEOUT_MS),
+  })
+  if (res.status === 404 || res.status === 403 || res.status === 405) return { unsupported: true }
+  if (!res.ok) throw httpError(res.status)
+  const body = await res.json()
+  if (!Array.isArray(body?.repos)) throw new Error("the server's answer has no repository list")
+  const repos = [...new Set(body.repos.slice(0, 20_000).map(normalizeRepoId).filter(Boolean))]
+  const name = typeof body?.org?.name === "string" ? body.org.name.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120) : ""
+  return { org: name || undefined, repos }
+}
+
+const scopeFrom = (entry) =>
+  entry.unsupported || !entry.repos?.length ? { known: false } : { known: true, org: entry.org, repos: entry.repos }
+
+// The organization's repositories, as `{ known: true, org, repos }`, or `{ known: false }` when they cannot be told.
+// `credential` is `{ gatewayUrl, id, bearer: async () => token }`; by default it is session capture's own.
+async function orgScope(credential) {
+  if (process.env.BONEZ_ORG_SCOPE === "0") return { known: false }
+  let cred = credential
+  if (!cred) {
+    const cfg = loadConfig()
+    const gatewayUrl = gatewayBaseUrl()
+    if (!hasCredential(cfg) || !captureGatewayAllowed(gatewayUrl) || signInMismatch(cfg, gatewayUrl)) return { known: false }
+    cred = { gatewayUrl, id: captureCredentialId(cfg), bearer: () => resolveBearer(cfg, gatewayUrl) }
+  }
+  const key = credentialFingerprint(cred.gatewayUrl, cred.id)
+  // `at`: when the list (or the server's "no such route") was read; `checked`: the last lookup, failed or not.
+  const cached = readJsonSafe(orgScopePath(), {})[key]
+  const now = Date.now()
+  const since = (t) => (typeof t === "number" && t <= now ? now - t : Infinity)
+  const usable = cached && !cached.failed && since(cached.at) < ORG_SCOPE_STALE_MS
+  if (usable && since(cached.at) < ORG_SCOPE_TTL_MS) return scopeFrom(cached)
+  if (since(cached?.checked) < ORG_SCOPE_RETRY_MS) return usable ? scopeFrom(cached) : { known: false }
+  // One entry: the credential in use now. Another sign-in's list is not kept.
+  const save = (entry) => {
+    try {
+      writeJsonAtomic(orgScopePath(), { [key]: entry }, 0o600)
+    } catch {
+      /* not cached: the next call asks again */
+    }
+  }
+  try {
+    const got = await fetchOrgScope(cred.gatewayUrl, await cred.bearer())
+    save({ at: now, checked: now, ...got })
+    return scopeFrom(got)
+  } catch (err) {
+    save(usable ? { ...cached, checked: now } : { failed: true, checked: now })
+    await log(`scope: could not read the organization's repositories from ${new URL(cred.gatewayUrl).host} — ${err?.message ?? err}`)
+    return usable ? scopeFrom(cached) : { known: false }
+  }
+}
+
+// Whether the folder `dir` belongs to the signed-in organization:
+//   { inOrg: true, repo, org }   one of its remotes is the organization's repository `repo`;
+//   { inOrg: false, repo, org }  it is a checkout of `repo`, which the organization does not have;
+//   {}                           it cannot be told (see above): callers do what they did before.
+async function orgVerdict(dir, credential) {
+  if (typeof dir !== "string" || !dir || !isAbsolute(dir)) return {}
+  let ids
+  try {
+    ids = remoteIds(dir)
+  } catch {
+    return {}
+  }
+  if (!ids.length) return {}
+  const scope = await orgScope(credential)
+  if (!scope.known) return {}
+  const own = new Set(scope.repos)
+  const match = ids.find((id) => own.has(id))
+  return { inOrg: Boolean(match), repo: match ?? ids[0], org: scope.org }
+}
+
+const orgLabel = (org) => (org ? `${org}'s Bonez` : "the signed-in Bonez organization")
 
 // -------------------------------------------------------------------------------- upload (background)
 
@@ -1513,6 +1623,12 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
     : shouldSkip(state, dedupKey, messageCount, contentHash)
   if (skipReason) {
     await log(`upload: session=${dedupKey} agent=${agent} skipped — ${skipReason}`)
+    return
+  }
+  // A checkout of another organization's repository stays on this computer, whatever the capture scope says.
+  const verdict = await orgVerdict(conversation.workspacePath)
+  if (verdict.inOrg === false) {
+    await log(`upload: session=${dedupKey} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
     return
   }
 
@@ -1849,6 +1965,8 @@ async function announceSession(agent, cfg, payload, cwd) {
   if (!captureGatewayAllowed(gatewayUrl)) return skip("the server address is not a plain https address")
   const mismatch = signInMismatch(cfg, gatewayUrl)
   if (mismatch) return skip(`signed in to ${mismatch.signedIn}, but the server address is ${mismatch.target}`)
+  const verdict = await orgVerdict(cwd)
+  if (verdict.inOrg === false) return skip(`${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
   // A folder that is no Git checkout (a folder of several repositories, say) is announced with
   // no repository; its file touches are not sent, since they have no repository to be relative to.
   let root
@@ -3341,7 +3459,7 @@ function hookGatewayLines(cfg) {
 
 const when = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC"
 
-function cmdStatus() {
+async function cmdStatus() {
   // Answer for the folder the Claude Code hook reads, from a plain shell too.
   if (!process.env.CLAUDE_PLUGIN_DATA && !process.env.BONEZ_SESSION_SYNC_DATA) {
     const seen = readJsonSafe(hookFolderPath(), null)?.claude
@@ -3374,6 +3492,15 @@ function cmdStatus() {
     if ((cfg.repos ?? []).length) for (const r of cfg.repos) lines.push(`              - ${r}`)
     else lines.push("              (none — nothing will upload until you add one)")
   }
+  // Which repositories the signed-in organization has, and whether this folder is one of them.
+  const org = await orgScope()
+  const here = await orgVerdict(process.cwd())
+  lines.push(
+    `  organization: ${org.known ? `${org.org ?? "(no name)"}, ${org.repos.length} repositor${org.repos.length === 1 ? "y" : "ies"}` : "its repositories could not be read: no folder is held back"}`,
+    `  this folder: ${here.inOrg === true ? `${here.repo}, one of the organization's repositories`
+      : here.inOrg === false ? `${here.repo}, NOT one of the organization's repositories: its sessions stay on this computer`
+        : "not checked (no Git remote here, or no repository list)"}`,
+  )
   lines.push(
     `  gateway:  ${gatewayBaseUrl()} (from ${gatewaySource()})`,
     ...hookGatewayLines(cfg),
@@ -3518,7 +3645,7 @@ async function main() {
       cmdInstall(rest[0], rest.slice(1))
       return
     case "status":
-      cmdStatus()
+      await cmdStatus()
       return
     case "disable":
       cmdDisable()
@@ -3573,6 +3700,10 @@ if (isMain) await main()
 
 export {
   allBackfillTargets,
+  loadConfig,
+  orgScope,
+  orgVerdict,
+  ORG_SCOPE_TTL_MS,
   announceSession,
   announcedSessionId,
   takePresenceLock,

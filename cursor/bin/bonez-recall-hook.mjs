@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { originRepo } from "./lib/git.mjs"
-import { connection, fileRefs, recall, joined } from "./lib/system-model.mjs"
+import { connection, fileRefs, folderVerdict, outsideNotice, recall, joined } from "./lib/system-model.mjs"
 
 const host = process.argv[2]
 
@@ -90,6 +90,20 @@ try {
   let native
   const cwd = event.cwd || event.workspace_roots?.[0]
   const label = event.session_id || event.conversation_id
+  // Another organization's repository: no recall request (it would send this prompt and these file paths to the
+  // signed-in organization's server), and the agent is told why once, at the start and on the first prompt.
+  const verdict = await folderVerdict(cwd)
+  if (verdict.inOrg === false) {
+    const starting = name === "SessionStart" || name === "sessionStart"
+    const first = host === "claude" && name === "UserPromptSubmit" && typeof event.prompt === "string" && isFirstPrompt(event)
+    if (starting && host === "claude") pruneMarkers()
+    if (starting || first) {
+      const text = outsideNotice(verdict)
+      process.stdout.write(JSON.stringify(host === "cursor" ? { additional_context: text }
+        : { hookSpecificOutput: { hookEventName: name, additionalContext: text } }))
+    }
+    process.exit(0)
+  }
   if ((name === "UserPromptSubmit" && typeof event.prompt === "string") || (host === "cursor" && name === "sessionStart")) {
     native = await recall(host, { event: "UserPromptSubmit", cwd, session: label, prompt: event.prompt })
   }
