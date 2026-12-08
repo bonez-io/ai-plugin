@@ -59,7 +59,7 @@ function nodeAsync(file, source, env = {}) {
 
 const sample = (server, extra = {}) => ({
   server, org: "org_acme", token: key("one"), refresh_token: null, expires_at: null,
-  scopes: ["bonez:read", "bonez:memory", "bonez:upload"], session_saving: true, ...extra,
+  scopes: ["bonez:read", "bonez:memory", "bonez:sessions"], session_saving: true, ...extra,
 })
 
 describe("the store", () => {
@@ -124,14 +124,21 @@ describe("the store", () => {
   test("scopes are named the credential file's way, whichever way the server names them", () => {
     const out = JSON.parse(node(join(freshDir("cred-scopes"), "c.json"), `
       console.log(JSON.stringify([c.normalizeScopes(["sessions", "read", "bonez:memory"]), c.normalizeScopes("bonez:read bonez:sessions offline_access"), c.normalizeScopes(undefined)]))`))
-    assert.deepEqual(out, [["bonez:upload", "bonez:read", "bonez:memory"], ["bonez:read", "bonez:upload", "offline_access"], []])
+    assert.deepEqual(out, [["bonez:sessions", "bonez:read", "bonez:memory"], ["bonez:read", "bonez:sessions", "offline_access"], []])
   })
 
-  test("session saving is on only when the person said yes and the credential holds the upload scope", () => {
+  test("a credential saved with the earlier bonez:upload scope reads as bonez:sessions", () => {
+    const file = join(freshDir("cred-legacy-scope"), "credentials.json")
+    writeFileSync(file, JSON.stringify({ version: 1, ...sample("https://gateway.bonez.io", { scopes: ["bonez:read", "bonez:upload"] }) }))
+    const out = JSON.parse(node(file, "const x = c.readCredential(); console.log(JSON.stringify([x.scopes, c.savingOn(x), c.hasScope(x, 'bonez:sessions')]))"))
+    assert.deepEqual(out, [["bonez:read", "bonez:sessions"], true, true])
+  })
+
+  test("session saving is on only when the person said yes and the credential holds the sessions scope", () => {
     const out = JSON.parse(node(join(freshDir("cred-saving"), "c.json"), `
-      const a = { scopes: ["bonez:read", "bonez:upload"], session_saving: true }
+      const a = { scopes: ["bonez:read", "bonez:sessions"], session_saving: true }
       const b = { scopes: ["bonez:read", "bonez:memory"], session_saving: true }
-      const d = { scopes: ["bonez:read", "bonez:upload"], session_saving: false }
+      const d = { scopes: ["bonez:read", "bonez:sessions"], session_saving: false }
       console.log(JSON.stringify([c.savingOn(a), c.savingOn(b), c.savingOn(d)]))`))
     assert.deepEqual(out, [true, false, false])
   })
@@ -154,7 +161,7 @@ describe("the store", () => {
     assert.match(status.stdout, /enabled/)
     const moved = JSON.parse(readFileSync(join(home, "credentials.json"), "utf8"))
     assert.equal(moved.token, legacy)
-    assert.deepEqual(moved.scopes, ["bonez:upload"], "a sessions key holds upload, nothing to recall with")
+    assert.deepEqual(moved.scopes, ["bonez:sessions"], "a sessions key holds upload, nothing to recall with")
     assert.equal(moved.session_saving, true)
     assert.equal(moved.server, "http://127.0.0.1:9")
     assert.ok(!readFileSync(join(data, "config.json"), "utf8").includes(legacy), "the key left config.json")
@@ -181,7 +188,7 @@ describe("refresh", () => {
     assert.equal(out.saved.token, "at-refreshed-1")
     assert.equal(out.saved.refresh_token, "rt-2")
     assert.ok(Date.parse(out.saved.expires_at) > Date.now() + 600_000)
-    assert.deepEqual(out.saved.scopes, ["bonez:read", "bonez:memory", "bonez:upload"], "scopes the refresh does not name are kept")
+    assert.deepEqual(out.saved.scopes, ["bonez:read", "bonez:memory", "bonez:sessions"], "scopes the refresh does not name are kept")
     assert.equal(as.calls.token.length, before + 1)
     assert.equal(as.calls.token.at(-1).grant_type, "refresh_token")
     assert.equal(as.calls.token.at(-1).refresh_token, "rt-1")
@@ -340,7 +347,7 @@ describe("hooks recall with the computer credential", () => {
 
   test("a credential issued without recall is never sent to the recall tool (scope refusal)", async () => {
     const m = machine("acme/app")
-    writeIn(m, sample(bonez.url, { scopes: ["bonez:upload"] }))
+    writeIn(m, sample(bonez.url, { scopes: ["bonez:sessions"] }))
     bonez.requests.length = 0
     const opening = await hook(m, "claude", start(m, "s-1"))
     const touch = await hook(m, "claude", read(m, "s-1"))

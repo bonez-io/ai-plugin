@@ -497,7 +497,7 @@ describe("OAuth credential lane", () => {
       const credential = credentialIn(dataDir)
       assert.equal(credential.token, "at-1")
       assert.equal(credential.refresh_token, "rt-1")
-      assert.deepEqual(credential.scopes, ["bonez:read", "bonez:memory", "bonez:upload"])
+      assert.deepEqual(credential.scopes, ["bonez:read", "bonez:memory", "bonez:sessions"])
       assert.equal(cfg.enabled, true)
       assert.equal(cfg.scope, "global")
       // The whole point: nothing pasted, nothing key-shaped on disk, and no token in config.json.
@@ -541,7 +541,7 @@ describe("OAuth credential lane", () => {
         env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: as.url, BONEZ_OAUTH_CLIENT_ID: "test-client", BONEZ_DEVICE_POLL_FLOOR_MS: "1" },
       })
       assert.equal(res.status, 0, res.stderr)
-      assert.deepEqual(credentialIn(dataDir).scopes, ["bonez:upload"])
+      assert.deepEqual(credentialIn(dataDir).scopes, ["bonez:sessions"])
       assert.match(res.stdout, /did not grant bonez:read, bonez:memory, so recall stays off/)
     } finally {
       await as.close()
@@ -3315,13 +3315,13 @@ describe("connect: the setup page in the browser and this machine share a pairin
   })
 
   test("answer on: the credential holds recall and upload, and the organization the page named", async () => {
-    reset({ steps: ["answered"], sessions: { on: true, backfill: false, key: "bnz_connect_key_all", org: "org_acme", scopes: ["bonez:read", "bonez:memory", "bonez:upload"] } })
+    reset({ steps: ["answered"], sessions: { on: true, backfill: false, key: "bnz_connect_key_all", org: "org_acme", scopes: ["bonez:read", "bonez:memory", "bonez:sessions"] } })
     const { home, env } = connectEnv()
     history(home)
     const res = await runCli(["connect"], { env })
     assert.equal(res.status, 0, res.stderr)
     const credential = credentialIn(home)
-    assert.deepEqual([credential.token, credential.org, credential.scopes, credential.session_saving], ["bnz_connect_key_all", "org_acme", ["bonez:read", "bonez:memory", "bonez:upload"], true])
+    assert.deepEqual([credential.token, credential.org, credential.scopes, credential.session_saving], ["bnz_connect_key_all", "org_acme", ["bonez:read", "bonez:memory", "bonez:sessions"], true])
     assert.equal((statSync(join(home, ".bonez", "credentials.json")).mode & 0o777).toString(8), "600")
     const st = await runCli(["status"], { env })
     assert.match(st.stdout, /saving: {3}on/)

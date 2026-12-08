@@ -18,7 +18,7 @@ you name instead.
   "token": "...",
   "refresh_token": "...",
   "expires_at": "2026-12-08T12:00:00.000Z",
-  "scopes": ["bonez:read", "bonez:memory", "bonez:upload"],
+  "scopes": ["bonez:read", "bonez:memory", "bonez:sessions"],
   "session_saving": true
 }
 ```
@@ -26,9 +26,9 @@ you name instead.
 - `token` is a key from Bonez's setup page (no expiry, no refresh token) or an OAuth access token (refreshed with
   `refresh_token`, one process at a time).
 - `scopes` are what the server issued: `bonez:read` and `bonez:memory` let the hooks recall what Bonez knows;
-  `bonez:upload` lets the plugin save sessions. Nothing else is ever in it, so it cannot write memories, run loops or
+  `bonez:sessions` lets the plugin save sessions. Nothing else is ever in it, so it cannot write memories, run loops or
   change anything.
-- `session_saving` is your answer to "save your sessions?" on the setup page. It is on only if the upload scope was
+- `session_saving` is your answer to "save your sessions?" on the setup page. It is on only if the sessions scope was
   issued too. `/bonez:capture off` (or `bonez-session-sync.mjs disable`) turns it off for every tool at once; recall goes on.
 - One organization per computer. A folder that is a checkout of a repository your organization does not have is not
   sent through it: nothing is recalled there and nothing is saved.

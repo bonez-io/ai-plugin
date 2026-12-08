@@ -67,7 +67,7 @@ import {
 import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
-import { SCOPE_READ, SCOPE_UPLOAD, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
+import { SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
 
@@ -301,7 +301,7 @@ function configFromCredential(file, cred) {
     ? { oauth: { accessToken: cred.token, refreshToken: cred.refresh_token, ...(cred.expires_at && { expiresAt: Date.parse(cred.expires_at) }),
       gateway: cred.server, ...(cred.client_id && { clientId: cred.client_id }), ...(cred.issuer && { issuer: cred.issuer }) } }
     : { apiKey: cred.token }
-  // On only when the person said yes (the file, if it speaks) and the server issued the upload scope with the sign-in.
+  // On only when the person said yes (the file, if it speaks) and the server issued the sessions scope with the sign-in.
   return { scope: "global", repos: [], ...settings, ...auth, gateway: cred.server, enabled: settings.enabled !== false && savingOn(cred) }
 }
 
@@ -319,7 +319,7 @@ function credentialFromConfig(cfg, previous, extra = {}) {
     refresh_token: oauth?.refreshToken ?? null,
     expires_at: oauth?.expiresAt ? new Date(oauth.expiresAt).toISOString() : null,
     // `install` and `login` bring a sessions-only sign-in: upload, nothing to recall with.
-    scopes: extra.scopes ?? previous?.scopes ?? [SCOPE_UPLOAD],
+    scopes: extra.scopes ?? previous?.scopes ?? [SCOPE_SESSIONS],
     session_saving: Boolean(cfg.enabled),
     ...(oauth?.clientId && { client_id: oauth.clientId }),
     ...(oauth?.issuer && { issuer: oauth.issuer }),
@@ -2848,7 +2848,7 @@ function takeBackfillPairing() {
 function saveConnectedKey(answer, gateway, { announce = false, backfill = false } = {}) {
   const on = Boolean(answer.on)
   const cfg = { enabled: on, scope: "global", repos: [], apiKey: answer.key, gateway, installedAt: new Date().toISOString(), via: "connect" }
-  const scopes = normalizeScopes(Array.isArray(answer.scopes) && answer.scopes.length ? answer.scopes : on ? [SCOPE_UPLOAD] : [])
+  const scopes = normalizeScopes(Array.isArray(answer.scopes) && answer.scopes.length ? answer.scopes : on ? [SCOPE_SESSIONS] : [])
   saveConfig(cfg, { scopes, ...(typeof answer.org === "string" && { org: answer.org }) })
   // An offer still in flight sees its pending link gone and stops.
   const { declinedAt: _no, pending: _offer, announcedAt: _said, backfillStartedAt: _bf, ...state } = readOptin()
@@ -3415,7 +3415,7 @@ function cmdInstall(key, rest) {
   const repos = global ? [] : normalizeRepos(explicitRepos.length ? explicitRepos : [process.cwd()])
   // A key is minted on one Bonez server and is only sent there.
   const cfg = { enabled: true, apiKey: key, gateway: gatewayBaseUrl(), scope, repos, installedAt: new Date().toISOString() }
-  saveConfig(cfg, { scopes: [SCOPE_UPLOAD] }) // a key for `install` is a sessions key: upload, nothing to recall with
+  saveConfig(cfg, { scopes: [SCOPE_SESSIONS] }) // a key for `install` is a sessions key: saving, nothing to recall with
   console.log(consentText(cfg))
 }
 
@@ -3459,8 +3459,8 @@ async function cmdLogin(rest) {
   saveConfig(cfg, { scopes: tokens.scopes })
   console.log(consentText(cfg))
   // Asked for recall and upload; the sign-in service grants what the Bonez API defines for this client and person.
-  const missing = ["bonez:read", "bonez:memory", "bonez:upload"].filter((scope) => !tokens.scopes.includes(scope))
-  if (missing.length) console.log(`Note: the sign-in service did not grant ${missing.join(", ")}, so ${missing.includes("bonez:upload") ? "sessions cannot upload" : "recall stays off"} with this sign-in.`)
+  const missing = ["bonez:read", "bonez:memory", "bonez:sessions"].filter((scope) => !tokens.scopes.includes(scope))
+  if (missing.length) console.log(`Note: the sign-in service did not grant ${missing.join(", ")}, so ${missing.includes("bonez:sessions") ? "sessions cannot upload" : "recall stays off"} with this sign-in.`)
 }
 
 function cmdLogout() {
@@ -3685,7 +3685,7 @@ function cmdEnable() {
     return
   }
   const credential = readCredential()
-  if (credential && !hasScope(credential, SCOPE_UPLOAD)) {
+  if (credential && !hasScope(credential, SCOPE_SESSIONS)) {
     console.log("bonez session capture: this computer's Bonez sign-in was issued without session upload. Run `on` to answer yes on the setup page.")
     return
   }

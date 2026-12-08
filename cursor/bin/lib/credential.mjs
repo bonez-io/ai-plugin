@@ -3,12 +3,12 @@
 //   ~/.bonez/credentials.json (mode 600), or the OS keychain entry `bonez` where there is one:
 //   { "version": 1, "server": "https://gateway.bonez.io", "org": "<org id>", "token": "...",
 //     "refresh_token": "..." | null, "expires_at": "<ISO time>" | null,
-//     "scopes": ["bonez:read", "bonez:memory", "bonez:upload"], "session_saving": true | false }
+//     "scopes": ["bonez:read", "bonez:memory", "bonez:sessions"], "session_saving": true | false }
 //
 // Whichever harness is used first asks for the sign-in (the Bonez page, once); a harness installed later finds
 // this and asks nothing. The credential is for one organization: a folder of another organization's repository
 // is never sent through it (orgVerdict in bonez-session-sync.mjs). The gateway issues it with recall (read and
-// memory) and session upload, nothing else, and revokes it from Settings -> Bonez Plugin.
+// memory) and session saving, nothing else, and revokes it from Settings -> Bonez Plugin.
 //
 // `token` is a key from the connect page (no refresh token, no expiry) or an OAuth access token (refreshed
 // here with its refresh token). Node built-ins only (Node 18+).
@@ -21,8 +21,8 @@ import { SHIPPED_CLIENT_ID } from "./client-id.mjs"
 export const VERSION = 1
 export const SCOPE_READ = "bonez:read"
 export const SCOPE_MEMORY = "bonez:memory"
-export const SCOPE_UPLOAD = "bonez:upload"
-export const COMPUTER_SCOPES = [SCOPE_READ, SCOPE_MEMORY, SCOPE_UPLOAD]
+export const SCOPE_SESSIONS = "bonez:sessions"
+export const COMPUTER_SCOPES = [SCOPE_READ, SCOPE_MEMORY, SCOPE_SESSIONS]
 const KEYCHAIN_SERVICE = "bonez"
 const KEYCHAIN_ACCOUNT = "credentials"
 const SKEW_MS = 120_000
@@ -35,8 +35,9 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 const explicitFile = () => process.env.BONEZ_CREDENTIALS_FILE || (process.env.BONEZ_SESSION_SYNC_DATA ? join(process.env.BONEZ_SESSION_SYNC_DATA, "credentials.json") : "")
 export const credentialFile = () => explicitFile() || join(homedir(), ".bonez", "credentials.json")
 
-// The server's own name for the upload scope is `sessions`; the credential file says `bonez:upload`.
-const SCOPE_ALIASES = { "bonez:sessions": SCOPE_UPLOAD, sessions: SCOPE_UPLOAD, read: SCOPE_READ, memory: SCOPE_MEMORY, upload: SCOPE_UPLOAD }
+// One name for session saving: `bonez:sessions`, the sign-in service's own scope. A credential saved with the earlier
+// `bonez:upload` reads as `bonez:sessions`.
+const SCOPE_ALIASES = { "bonez:upload": SCOPE_SESSIONS, upload: SCOPE_SESSIONS, sessions: SCOPE_SESSIONS, read: SCOPE_READ, memory: SCOPE_MEMORY }
 export function normalizeScopes(scopes) {
   const list = Array.isArray(scopes) ? scopes : typeof scopes === "string" ? scopes.split(/\s+/) : []
   return [...new Set(list.filter(s => typeof s === "string" && s).map(s => SCOPE_ALIASES[s] ?? s))]
@@ -191,8 +192,8 @@ export const readComputerCredential = readCredential
 
 export const hasScope = (credential, scope) => normalizeScopes(credential?.scopes).includes(normalizeScopes([scope])[0])
 
-// Session saving is on only when the person said yes AND the server issued the upload scope with this credential.
-export const savingOn = (credential) => Boolean(credential?.session_saving) && hasScope(credential, SCOPE_UPLOAD)
+// Session saving is on only when the person said yes AND the server issued the sessions scope with this credential.
+export const savingOn = (credential) => Boolean(credential?.session_saving) && hasScope(credential, SCOPE_SESSIONS)
 
 export function setSessionSaving(on) {
   const credential = readCredential()

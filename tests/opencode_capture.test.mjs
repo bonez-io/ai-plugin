@@ -20,7 +20,7 @@ test("completed OpenCode turns respect capture scope, redact before upload and s
     const { apiKey, gateway: server, ...settings } = config
     writeFileSync(join(dir, "config.json"), JSON.stringify({ ...settings, enabled }))
     writeFileSync(join(dir, "credentials.json"), JSON.stringify({ version: 1, server, org: "", token: apiKey, refresh_token: null, expires_at: null,
-      scopes: ["bonez:upload"], session_saving: enabled }))
+      scopes: ["bonez:sessions"], session_saving: enabled }))
   }
   const session = { id: "ses_example", location: { directory: dir } }
   const forbidden = () => assert.fail("should not read transcript")
