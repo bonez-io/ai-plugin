@@ -171,7 +171,7 @@ try {
   # checks run from here.
   $Spaced = P $Tmp @('Jane Doe', 'plug in')
   New-Item -ItemType Directory -Force -Path $Spaced | Out-Null
-  foreach ($d in @('bin', 'hooks', 'codex', 'cursor', 'tests')) { Copy-Item -LiteralPath (P $Root @($d)) -Destination (P $Spaced @($d)) -Recurse -Force }
+  foreach ($d in @('bin', 'hooks', 'plugins', 'tests')) { Copy-Item -LiteralPath (P $Root @($d)) -Destination (P $Spaced @($d)) -Recurse -Force }
 
   # ---- the machine ----------------------------------------------------------------------------------
 
@@ -348,7 +348,7 @@ try {
   $claudeWrite = '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__save_memory","tool_input":{"op":"remember","content":"x"}}'
   $claudeRead = '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__system_model_search","tool_input":{"query":"x"}}'
   Check 'Codex SessionStart command injects recall guidance from an installed path with spaces' {
-    $codexRoot = P $Spaced @('codex')
+    $codexRoot = P $Spaced @('plugins', 'codex')
     $manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (P $codexRoot @('hooks', 'hooks.json')) | ConvertFrom-Json
     $cmd = ($manifest.hooks.SessionStart[0].hooks | Where-Object { $_.commandWindows -like '*bonez-recall-hook*' }).commandWindows
     $r = Invoke-Native 'cmd.exe' -RawArgs ('/d /s /c "' + $cmd + '"') -EnvVars @{ PLUGIN_ROOT = $codexRoot } -InputText '{"hook_event_name":"SessionStart"}'
@@ -376,8 +376,8 @@ try {
 
   Check 'Cursor hook: `bash ./hooks/gate-write.sh` run from the plugin folder through cmd.exe prompts for a write' {
     $payload = '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{\"op\":\"remember\"}","mcp_server_name":"bonez","url":"https://bonez.example.com/mcp"}'
-    $cursorCommand = ((Get-Content -Raw -Encoding UTF8 -LiteralPath (P $Root @('cursor', 'hooks', 'hooks.json')) | ConvertFrom-Json).hooks.beforeMCPExecution[0].command)
-    $r = Invoke-Native 'cmd.exe' @('/c', $cursorCommand) -InputText $payload -WorkDir (P $Spaced @('cursor')) -EnvVars @{ CLAUDE_PLUGIN_ROOT = $null; PLUGIN_ROOT = $null; BONEZ_MCP_GATE_DISABLE = $null }
+    $cursorCommand = ((Get-Content -Raw -Encoding UTF8 -LiteralPath (P $Root @('plugins', 'cursor', 'hooks', 'hooks.json')) | ConvertFrom-Json).hooks.beforeMCPExecution[0].command)
+    $r = Invoke-Native 'cmd.exe' @('/c', $cursorCommand) -InputText $payload -WorkDir (P $Spaced @('plugins', 'cursor')) -EnvVars @{ CLAUDE_PLUGIN_ROOT = $null; PLUGIN_ROOT = $null; BONEZ_MCP_GATE_DISABLE = $null }
     if ($r.Out -notmatch '"permission":"ask"') {
       return (Fail "no ask decision (Cursor would let the write through).`ncommand: $cursorCommand`nexit $($r.ExitCode), stdout '$($r.Out)', stderr: $(Show-Text $r.Err 4)")
     }

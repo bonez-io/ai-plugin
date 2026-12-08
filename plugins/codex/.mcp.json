@@ -1,0 +1,63 @@
+{
+  "mcpServers": {
+    "bonez": {
+      "type": "streamable-http",
+      "url": "https://gateway.bonez.io/mcp",
+      "http_headers": {
+        "x-bonez-mcp-consumer": "codex-plugin",
+        "x-bonez-plugin-version": "0.14.1"
+      },
+      "scopes": [
+        "bonez:read",
+        "bonez:memory",
+        "bonez:write"
+      ],
+      "oauth": {
+        "client_id": "qFX0bzskdcDBhbJaBBwGoiLN5yWkBrMm",
+        "callback_port": 8787,
+        "callback_url": "http://localhost:8787/callback"
+      },
+      "tools": {
+        "save_memory": {
+          "approval_mode": "prompt"
+        },
+        "close_memory": {
+          "approval_mode": "prompt"
+        },
+        "create_loop": {
+          "approval_mode": "prompt"
+        },
+        "update_loop": {
+          "approval_mode": "prompt"
+        },
+        "run_loop": {
+          "approval_mode": "prompt"
+        },
+        "retire_loop": {
+          "approval_mode": "prompt"
+        },
+        "create_agent": {
+          "approval_mode": "prompt"
+        },
+        "update_agent": {
+          "approval_mode": "prompt"
+        },
+        "start_bonez_session": {
+          "approval_mode": "prompt"
+        },
+        "send_to_bonez_session": {
+          "approval_mode": "prompt"
+        },
+        "stop_bonez_session": {
+          "approval_mode": "prompt"
+        },
+        "save_skill": {
+          "approval_mode": "prompt"
+        },
+        "decide_approval": {
+          "approval_mode": "prompt"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+name: mirror
+
+# DISABLED until the three public repositories exist (creating them is a manual step): `if: false` on the job and a
+# manual trigger only. When they exist, remove the `if: false` line and trigger this from the release.
+#
+# On a release, pushes each generated folder to its own public repository, as one commit per release, so people can
+# install from `bonez-io/<name>-plugin` (the Sentry pattern). Nobody edits a mirror: it is overwritten from here.
+#
+#   plugins/claude   -> bonez-io/claude-plugin
+#   plugins/codex    -> bonez-io/codex-plugin
+#   plugins/cursor   -> bonez-io/cursor-plugin
+#
+# Needs a secret MIRROR_TOKEN: a token that can push to those three repositories. The OpenCode plugin is published to
+# npm, not mirrored. The directory builds (plugins/*-directory) are uploaded or submitted, not mirrored.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Plugin version to mirror (the tag v<version> must exist)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    if: false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: [claude, codex, cursor]
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: The folder at the tag is the build's output
+        run: node scripts/build-plugins.mjs --check
+
+      - name: Push plugins/${{ matrix.plugin }} to bonez-io/${{ matrix.plugin }}-plugin
+        env:
+          MIRROR_TOKEN: ${{ secrets.MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          git clone "https://x-access-token:${MIRROR_TOKEN}@github.com/bonez-io/${{ matrix.plugin }}-plugin.git" "$work/mirror"
+          find "$work/mirror" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R "plugins/${{ matrix.plugin }}/." "$work/mirror/"
+          cd "$work/mirror"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to mirror"; exit 0; fi
+          git commit -m "Release ${VERSION}"
+          git tag "v${VERSION}"
+          git push origin HEAD:main "v${VERSION}"

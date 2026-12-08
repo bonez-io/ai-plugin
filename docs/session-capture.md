@@ -45,7 +45,7 @@ minutes. The install script runs this at its end.
 On later session starts, while capture is still off, Bonez shows one line:
 
 > Bonez can save your coding sessions to your team's Bonez, so it learns from them … Turn it on with one
-> click: https://auth.bonez.io/activate?user_code=… — Not now: ignore this. Never: /bonez:capture off
+> click: https://auth.bonez.io/activate?user_code=… — Not now: ignore this. Never: /bonez:setup disable
 
 The link is your Bonez server's own sign-in page, so on your workspace's own server it is that server's.
 
@@ -68,8 +68,8 @@ If you ignore it, Bonez asks again on another day (three times), then once a wee
 
 | Tool | Do this |
 | --- | --- |
-| Claude Code, Claude Desktop Code tab | Type `/bonez:capture on` |
-| Cursor | Type `/bonez-capture on` |
+| Claude Code, Claude Desktop Code tab | Type `/bonez:setup enable` |
+| Cursor | Type `/bonez-setup enable` |
 | Codex, or any terminal | Run `node <plugin folder>/bin/bonez-session-sync.mjs on` |
 
 Each prints the approval link. Approve it in the browser, and capture is on.
@@ -100,7 +100,7 @@ run plugin programs. Only the **Code** tab is captured.
 
 ### Step 1: is it on?
 
-`/bonez:capture status` (Cursor: `/bonez-capture status`, terminal: `bonez-session-sync.mjs status`).
+`/bonez:setup status` (Cursor: `/bonez-setup status`, terminal: `bonez-session-sync.mjs status`).
 You should see:
 
 ```
@@ -126,10 +126,7 @@ time you start a session in the same folder.
 
 Sessions from before capture was on are not sent unless you ask. Look first, then send:
 
-1. `/bonez:capture backfill` in Claude Code or Cursor. The agent first runs a dry run and shows what it
-   would send, then asks you to confirm.
-
-   In a terminal, do the same by hand:
+1. In a terminal, or with the Bash/shell tool from inside Claude Code, Codex or Cursor:
 
    ```bash
    bonez-session-sync.mjs backfill --dry-run --limit=20   # shows the 20 newest, sends nothing
@@ -145,7 +142,7 @@ Sessions from before capture was on are not sent unless you ask. Look first, the
 
 ## 3. Turn it off
 
-- `/bonez:capture off` (Cursor: `/bonez-capture off`, terminal: `bonez-session-sync.mjs decline`):
+- `/bonez:setup disable` (Cursor: `/bonez-setup disable`, terminal: `bonez-session-sync.mjs decline`):
   off, and Bonez stops asking.
 - `BONEZ_SESSION_SYNC=0` in your environment: off for that shell, settings kept.
 - `BONEZ_CAPTURE_OFFER=0`: never open the setup page or show the offer (for CI and shared machines).
@@ -156,7 +153,7 @@ Sessions from before capture was on are not sent unless you ask. Look first, the
 | You see | Do this |
 | --- | --- |
 | No offer at all | Run `status`. If it says `disabled`, capture was turned off on purpose; run `on`. In Codex, trust the plugin's hooks (`/hooks`), again after every update. |
-| The link says it expired | Run `/bonez:capture on` for a new one. Links last 15 minutes. |
+| The link says it expired | Run `/bonez:setup enable` for a new one. Links last 15 minutes. |
 | `last upload attempt: … failed` | The line says which step failed and why. `sync.log`, in the folder `status` names, has the detail. |
 | "Bonez session capture has not uploaded since …" | Same as above: run `status`. |
 | `signed in to <server>, but the plugin's server address is …` | Capture was turned on for one Bonez server and the plugin now points at another, so nothing is sent. Run `connect` (or `on`) again for the server you use now, or set the address back. |

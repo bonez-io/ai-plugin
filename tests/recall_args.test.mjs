@@ -1,5 +1,5 @@
-// What the recall hook asks the agent to send to memory_recall, on the three legs (Claude Code at the repo
-// root, Codex in codex/, Cursor in cursor/).
+// What the recall hook asks the agent to send to memory_recall, on the three legs (Claude Code in
+// plugins/claude/, Codex in plugins/codex/, Cursor in plugins/cursor/).
 //
 // A seed call with no arguments returns the person's own memories and work in flight and nothing the team
 // learned about the task: the server matches that to the task, so it needs the task. So every leg's guidance
@@ -45,11 +45,11 @@ function makeRepo() {
 
 // Each leg's own copy of the hook, its event names, and how its payload names the session and its folder.
 const LEGS = {
-  claude: { script: ["bin"], start: "SessionStart", tool: "PostToolUse", read: "Read",
+  claude: { script: ["plugins", "claude", "bin"], start: "SessionStart", tool: "PostToolUse", read: "Read",
     payload: (id, dir) => ({ session_id: id, ...(dir && { cwd: dir }) }) },
-  codex: { script: ["codex", "bin"], start: "SessionStart", tool: "PostToolUse", read: "apply_patch",
+  codex: { script: ["plugins", "codex", "bin"], start: "SessionStart", tool: "PostToolUse", read: "apply_patch",
     payload: (id, dir) => ({ session_id: id, ...(dir && { cwd: dir }) }) },
-  cursor: { script: ["cursor", "bin"], start: "sessionStart", tool: "postToolUse", read: "Read",
+  cursor: { script: ["plugins", "cursor", "bin"], start: "sessionStart", tool: "postToolUse", read: "Read",
     payload: (id, dir) => ({ conversation_id: id, ...(dir && { workspace_roots: [dir] }) }) },
 }
 
@@ -124,7 +124,7 @@ describe("the seed call names the repository and the task", () => {
       assert.match(context, /once, before planning: no Bonez seed is added to this session for you\./)
       assert.doesNotMatch(context, /seed already in context/)
     }
-    const codex = JSON.parse(read("codex", "hooks", "hooks.json")).hooks
+    const codex = JSON.parse(read("plugins", "codex", "hooks", "hooks.json")).hooks
     assert.deepEqual(Object.values(codex).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.type === "mcp_tool"), [])
   })
 })
@@ -259,20 +259,22 @@ describe("no guidance anywhere asks for an empty memory_recall", () => {
     for (const file of files) assertNoEmptyCall(read(file), file)
   })
 
-  test("every always-loaded rule, skill and context command names repo and message on the seed call", () => {
-    const seed = [
-      "codex/AGENTS.md", "cursor/AGENTS.md", "cursor/rules/bonez.mdc", "cursor-directory/rules/bonez.mdc",
-      "commands/context.md", "claude-directory/commands/context.md", "codex/prompts/context.md",
-      "cursor/commands/bonez-context.md", "cursor-directory/commands/bonez-context.md",
-    ]
-    for (const file of seed) assert.match(read(file), /`memory_recall\(\{repo, message\}\)`/, file)
-    const call = '`{"repo": "owner/repo", "message": "<the task in one sentence>"}`'
-    const skills = ["skills", "cursor/skills", "codex/skills", "claude-directory/skills", "cursor-directory/skills"].map((d) => `${d}/session-context/SKILL.md`)
-    for (const file of [...skills, "codex/AGENTS.md", "cursor/AGENTS.md"]) {
+  test("the recall skill and command name repo and message on the seed call", () => {
+    for (const file of ["skills/recalling-team-context/SKILL.md", "commands/recall.md"]) {
       const text = read(file)
-      assert.ok(text.includes(call), `${file} lacks the seed call`)
-      assert.match(text, /`message`, the current task in one sentence[^\n]*if the server refuses `message` with `refs`, send the refs alone/, file)
+      assert.match(text, /`recall_memories`/, file)
+      assert.match(text, /`repo`/, file)
+      assert.match(text, /`message`/, file)
     }
+    assert.ok(read("skills/recalling-team-context/SKILL.md").includes('{"repo": "owner/repo", "message": "<the task in one sentence>"}'))
+    assert.match(read("skills/recalling-team-context/SKILL.md"), /If the server refuses `message` together with `refs`, send the refs alone/)
+    for (const plugin of ["plugins/claude", "plugins/codex", "plugins/cursor", "plugins/claude-directory", "plugins/cursor-directory", "plugins/openai-directory"]) {
+      const text = read(plugin, "skills/recalling-team-context/SKILL.md")
+      assert.ok(text.includes('{"repo": "owner/repo", "message": "<the task in one sentence>"}'), `${plugin} lacks the seed call`)
+    }
+  })
+
+  test("the hook sources still describe the seed call with the repository and the task", () => {
     const hooks = JSON.parse(read("hooks", "hooks.json")).description
     assert.match(hooks, /call recall_memories once, with the repository and the task in one sentence/)
     assert.match(hooks, /on a session's first prompt, a reminder to make that recall_memories call/)

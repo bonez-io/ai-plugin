@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bonez",
+  "version": "0.14.1",
+  "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
+  "author": {
+    "name": "Bonez",
+    "url": "https://bonez.io"
+  },
+  "homepage": "https://bonez.io",
+  "repository": "https://github.com/bonez-io/ai-plugin",
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "system-model",
+    "org-memory",
+    "memories",
+    "loops",
+    "code-search",
+    "prior-art",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/hooks.json",
+      "interface": {
+        "displayName": "Bonez",
+        "shortDescription": "Your organization's System Model: search, memories and loops",
+        "developerName": "Bonez",
+        "category": "Productivity",
+        "websiteURL": "https://bonez.io",
+        "logo": "./assets/icon.png",
+        "composerIcon": "./assets/icon.png"
+      }
+    }
+  }
+}

@@ -4,13 +4,13 @@
     "name": "Bonez",
     "url": "https://bonez.io"
   },
-  "description": "Official bonez plugin for AI coding tools. Your organization's System Model, with search, rules and memories, over MCP.",
+  "description": "Official Bonez plugin for AI coding tools. Your organization's System Model, memories and loops, over MCP.",
   "plugins": [
     {
       "name": "bonez",
       "displayName": "Bonez",
-      "source": "./",
-      "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; code navigation (callers, blast radius, tests-for); standing org rules and durable memories, served over the bonez MCP.",
+      "source": "./plugins/claude",
+      "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
       "version": "0.14.1",
       "author": {
         "name": "Bonez",
@@ -24,10 +24,10 @@
         "context",
         "system-model",
         "org-memory",
-        "code-navigation",
+        "memories",
+        "loops",
         "code-search",
         "prior-art",
-        "blast-radius",
         "mcp"
       ]
     }

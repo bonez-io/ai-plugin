@@ -1,4 +1,4 @@
-// Codex asks before a bonez write because codex/.mcp.json sets approval_mode to prompt on the write tools.
+// Codex asks before a bonez write because plugins/codex/.mcp.json (generated) sets approval_mode to prompt on the write tools.
 //
 // Codex's approval_mode values: auto (default, Codex decides), prompt (asks before every call to the
 // tool), writes (asks for tools not marked read-only), approve (runs WITHOUT asking). The repo once told
@@ -15,14 +15,15 @@ import { fileURLToPath } from "node:url"
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 
-test("codex/.mcp.json asks before memory_save and rules_write, and not before reads", () => {
-  const server = JSON.parse(readFileSync(join(REPO, "codex", ".mcp.json"), "utf8")).mcpServers.bonez
-  assert.equal(server.tools?.memory_save?.approval_mode, "prompt")
-  assert.equal(server.tools?.rules_write?.approval_mode, "prompt")
-  assert.equal(server.tools?.rules_read, undefined, "rules_read is a read; a prompt on it is the old per-tool cost")
-  // The old names are hidden aliases a Codex session is never offered, so no stanza for them.
-  assert.equal(server.tools?.graph_write, undefined)
-  assert.equal(server.tools?.rules, undefined)
+test("plugins/codex/.mcp.json asks before every write tool, and not before reads", () => {
+  const server = JSON.parse(readFileSync(join(REPO, "plugins", "codex", ".mcp.json"), "utf8")).mcpServers.bonez
+  const tools = JSON.parse(readFileSync(join(REPO, "scripts", "plugin", "public-tools.json"), "utf8")).tools
+  assert.equal(server.tools?.save_memory?.approval_mode, "prompt")
+  assert.equal(server.tools?.close_memory?.approval_mode, "prompt")
+  for (const t of tools) {
+    if (t.readOnly) assert.equal(server.tools?.[t.name], undefined, `${t.name} is a read; a prompt on it is the old per-tool cost`)
+    else assert.equal(server.tools?.[t.name]?.approval_mode, "prompt", t.name)
+  }
 })
 
 test("no file tells anyone to set approval_mode to approve (it runs the tool without asking)", () => {

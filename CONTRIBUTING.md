@@ -24,9 +24,68 @@ CI enforces this in `.github/workflows/public-hygiene.yml`:
 A hit that has to stay, because removing it would change behaviour, goes in `.public-hygiene-allow`, one line per
 file, with the reason. Keep that list short.
 
+## How the plugins are built
+
+One source tree, six generated packages. Edit the sources; never edit `plugins/`.
+
+| Source | What it is |
+|---|---|
+| `skills/`, `commands/` | written once, in Claude Code's dialect (`/bonez:name`, `$ARGUMENTS`); the build rewrites them for Cursor and Codex |
+| `hooks/` | the Claude Code hook configuration and the write gate |
+| `bin/` | the shared code: hook helpers, sign-in, session saving |
+| `opencode/` | the OpenCode plugin (an npm package) |
+| `assets/`, `LICENSE`, `package.json` | icons, licence, and **the one version**, stamped into every manifest |
+| `scripts/plugin/` | what differs per harness: `meta.json` (name, description, links, sign-in client), `public-tools.json` (the 28 public tools, which Codex asks about), `codex/` and `cursor/` hook wiring and templates, `openai/metadata.json` (the OpenAI listing and review cases) |
+
+`node scripts/build-plugins.mjs` writes:
+
+| Folder | For | Holds |
+|---|---|---|
+| `plugins/claude` | Claude Code and Grok Build | skills, commands, hooks, `bin/`, a server URL option |
+| `plugins/claude-directory` | Anthropic's directory | skills, commands, fixed https URL; no hooks, no `bin/`; Markdown, text, JSON, YAML and images only; `LICENSE.md` |
+| `plugins/codex` | Codex | a portable root `plugin.json` with the OpenAI overlay, the `.codex-plugin` fallback, `.mcp.json` and `mcp.json`, hooks, prompts, `bin/` |
+| `plugins/openai-directory` | OpenAI's directory | skills, `plugin.json` with the listing and review cases, OAuth `mcp.json`; zip it as `bonez/` |
+| `plugins/cursor` | Cursor | skills, commands (`bonez-<name>`), the rule, hooks, `bin/` |
+| `plugins/cursor-directory` | the Cursor Marketplace | skills, commands; no hooks |
+
+The three marketplaces (`.claude-plugin/`, `.agents/plugins/`, `.cursor-plugin/`) keep the name `bonez` and point at `plugins/claude`, `plugins/codex` and `plugins/cursor`; they are generated too, and so is the version in `server.json`.
+
+To change anything shipped: edit the source, run `node scripts/build-plugins.mjs`, commit the source **and** `plugins/`. CI rebuilds and fails on any difference (`node scripts/build-plugins.mjs --check` does the same locally). To release, change `version` in `package.json`, build, and commit.
+
+A directory package fails the build if it holds a file the directory refuses (see Anthropic's refusal of 7 December: files named like `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md`, or sharing such a name, and any type other than Markdown, text, JSON, YAML and images), if a skill or command names something only the full build has (hooks, the gate, a local tool), or if a skill needs a file type the directory refuses. `scripts/check-directory-files.mjs` checks the committed folders; the rules are in `scripts/lib/directory-rules.mjs`.
+
+**Mirrors.** `.github/workflows/mirror.yml` pushes `plugins/claude`, `plugins/codex` and `plugins/cursor` to `bonez-io/<name>-plugin` on a release. It is switched off (`if: false`) until those repositories exist. Nobody edits a mirror.
+
 ## Development
 
-See [Development](README.md#development) in the README for the tests and gates.
+```bash
+node scripts/build-plugins.mjs          # regenerate plugins/, the marketplaces and server.json
+node scripts/build-plugins.mjs --check  # fail on any difference from what is committed
+claude --plugin-dir plugins/claude      # load the full plugin for one session
+claude plugin validate . --strict       # the marketplace
+claude plugin validate plugins/claude --strict
+claude plugin validate plugins/claude-directory --strict --profile directory
+
+./tests/test_plugins.sh        # the generated plugins: versions, file sets, marketplaces, directory rules
+./tests/test_skills.sh         # skills and commands: tool names, descriptions, directory-safe wording
+./tests/test_legs.sh           # the hooks of the full builds, run from the generated folders
+./tests/test_gate.sh           # the write gate
+./tests/test_session_sync.sh   # session saving (stub gateway, no network)
+./tests/test_contribute.sh     # the one-time contribute uploader
+./tests/test_credential.sh     # the computer credential: store, refresh, scopes, one sign-in for two tools, client counts
+./tests/test_org_scope.sh      # another organization's repository: not saved, no recall
+./tests/test_package_hash.sh   # plugin tree-hash tests
+./tests/test_plugin_push.sh    # plugin push tests (local fake server)
+./tests/test_recall_args.sh    # what the recall hook asks for
+./tests/test_codex_approval.sh # Codex asks before every write tool
+./tests/test_client_id.sh      # the sign-in client every static config names
+./tests/test_public_hygiene.sh # the public-repository check
+./tests/test_windows.sh        # hash vectors, Windows paths, LF checkout, hook commands
+node --test tests/opencode_plugin.test.mjs tests/opencode_package.test.mjs tests/grok_reader.test.mjs
+node scripts/check-opencode-package.mjs # @bonez-io/opencode packs only the intended files
+```
+
+On Windows run the `.sh` files from Git Bash, or the Node ones directly with `node --test`. CI (`.github/workflows/check.yml`) runs the build check, the directory-file check, `claude plugin validate --strict` on the marketplace and both Claude packages, the OpenAI validator over a zip of `plugins/openai-directory`, all the tests above, and a Windows job. `.github/workflows/computer-credential.yml` runs `test_credential.sh` and the recall/native-context tests again whenever `bin/`, `hooks/` or `tests/` change.
 
 ## Publishing @bonez-io/opencode
 

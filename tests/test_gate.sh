@@ -344,7 +344,7 @@ cursor_run_case "cursor: flattened tool name self-identifies" \
 # testing in-tree would pass even for a plugin that only works in-tree, and a
 # gate that fails to exec lets writes through (Cursor fails open).
 _standalone="$(mktemp -d)/bonez"
-cp -R "$HERE/../cursor" "$_standalone"
+cp -R "$HERE/../plugins/cursor" "$_standalone"
 plugin_out="$(cd "$_standalone" && env -i PATH="$PATH" ./hooks/gate-write.sh <<<'{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}')"
 rm -rf "$(dirname "$_standalone")"
 if [[ "$plugin_out" == *'"permission":"ask"'* ]]; then
@@ -355,10 +355,10 @@ fi
 
 # And the copy must not drift from the canonical gate, or the two protocols
 # diverge silently.
-if cmp -s "$HERE/../hooks/gate-write.sh" "$HERE/../cursor/hooks/gate-write.sh"; then
+if cmp -s "$HERE/../hooks/gate-write.sh" "$HERE/../plugins/cursor/hooks/gate-write.sh"; then
     pass=$((pass + 1)); printf "  ok   cursor: plugin gate is byte-identical to the canonical one\n"
 else
-    fail=$((fail + 1)); printf "  FAIL cursor: cursor/hooks/gate-write.sh has drifted\n"
+    fail=$((fail + 1)); printf "  FAIL cursor: plugins/cursor/hooks/gate-write.sh has drifted (run: node scripts/build-plugins.mjs)\n"
 fi
 
 # --- summary ---
