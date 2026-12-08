@@ -4,17 +4,34 @@
   "description": "Bonez for OpenCode: the Bonez System Model tools, skills and commands, team context at session start, and session saving.",
   "license": "MIT",
   "type": "module",
-  "keywords": ["opencode", "opencode-plugin", "bonez", "mcp"],
-  "exports": { ".": "./opencode/server.js", "./server": "./opencode/server.js" },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "bonez",
+    "mcp"
+  ],
+  "exports": {
+    ".": "./opencode/server.js",
+    "./server": "./opencode/server.js"
+  },
   "files": [
     "opencode",
-    "bin/lib",
-    "bin/vendor",
+    "bin/lib/*.mjs",
+    "bin/vendor/agent-import.bundle.mjs",
     "bin/bonez-session-sync.mjs",
-    "skills",
-    "commands",
+    "skills/*/SKILL.md",
+    "commands/*.md",
     "LICENSE"
   ],
-  "engines": { "node": ">=18" },
-  "publishConfig": { "access": "public" }
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bonez-io/ai-plugin.git"
+  },
+  "homepage": "https://github.com/bonez-io/ai-plugin#readme"
 }

@@ -108,6 +108,11 @@ jobs:
       - name: OpenCode 2 plugin (pinned-client server entry, skills and commands, saving with the computer credential, CLI backfill)
         run: node --test tests/opencode_plugin.test.mjs
 
+      - name: "@bonez/opencode packs only the intended files (npm pack --dry-run)"
+        run: |
+          node --test tests/opencode_package.test.mjs
+          node scripts/check-opencode-package.mjs
+
       - name: Grok Build session reader (hooks, backfill, fixture)
         run: node --test tests/grok_reader.test.mjs
 

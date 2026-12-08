@@ -326,15 +326,6 @@ test("no sign-in hint once the server is connected", async () => {
   await cleanup()
 })
 
-test("the npm package ships the plugin and what it reads", () => {
-  const pkg = JSON.parse(readFileSync(join(HERE, "..", "package.json"), "utf8"))
-  assert.equal(pkg.name, "@bonez/opencode")
-  assert.equal(pkg.private, undefined)
-  assert.equal(pkg.exports["."], "./opencode/server.js")
-  for (const entry of ["opencode", "skills", "commands", "bin/lib", "bin/vendor", "bin/bonez-session-sync.mjs"]) assert.ok(pkg.files.includes(entry), entry)
-  assert.ok(!pkg.files.some(f => f.startsWith("!")), "no skill or command is excluded by name")
-})
-
 test("a model's own recall call carries the session: dedupe_key for recall_memories, session for memory_recall", async () => {
   const { ctx, hooks } = pluginContext({})
   const cleanup = await plugin.setup(ctx)

@@ -1,0 +1,54 @@
+name: npm-publish
+
+# Publishes @bonez/opencode (the OpenCode 2 plugin) to npm when a release tag v<version> is pushed. The version is the
+# one in the root package.json; the tag must name it. Inert until someone turns it on: it runs only when the
+# repository variable NPM_PUBLISH is "true" (see CONTRIBUTING.md, "Publishing @bonez/opencode").
+#
+# Provenance: the package is published from this workflow with `--provenance`, so npm shows which commit and run built it.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: The tag names the package version
+        run: |
+          set -euo pipefail
+          got="$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "v$got" ] || { echo "::error::tag $GITHUB_REF_NAME holds package.json version $got"; exit 1; }
+
+      - name: The package holds only what is intended
+        run: node scripts/check-opencode-package.mjs
+
+      - name: Tests
+        run: node --test tests/opencode_plugin.test.mjs tests/opencode_capture.test.mjs tests/grok_reader.test.mjs
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already on npm; nothing to publish"
+            exit 0
+          fi
+          npm publish --provenance --access public
