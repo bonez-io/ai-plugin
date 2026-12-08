@@ -10,7 +10,7 @@ The System Model is Bonez's connected record of the organization's code, tickets
 ## Workflow
 
 1. **Search** with `search_system_model`, using the question's own words. Leave the record types unset until you have seen the schema's names. Each hit has a handle and the number of memories attached to it. Search finds records, not memories: a memory is reached through the record it is attached to.
-2. **Read** the top two or three hits with `get_system_model_record` before quoting anything. The record has its properties, validity dates, neighbours and attached memories. A snippet and the record can disagree: the record wins. A memory attached to code is marked when the code has since changed.
+2. **Read** the top two or three hits with `get_system_model_record` before quoting anything. For a memory, `include_revisions` adds how its wording changed over time. The record has its properties, validity dates, neighbours and attached memories. A snippet and the record can disagree: the record wins. A memory attached to code is marked when the code has since changed.
 3. **Learn the shape** with `get_system_model_schema` when you need a record type, field, link type or stored query name. With no argument it gives the overview; give it a type, a word to find, or a guide such as `queries` for details. Names are data, not convention, so read them from here and never guess.
 4. **Traverse** with `query_system_model` for relationships: a stored query by name, or a read-only BGQ query. Start from a seed you have already resolved (a symbol path, a ticket key). BGQ notes: link verbs are lowerCamelCase; annotate both ends of a multi-hop; `not { $bound edge $_ }` negates; `limit` takes a literal. Memories cannot be queried, only searched and read.
 
