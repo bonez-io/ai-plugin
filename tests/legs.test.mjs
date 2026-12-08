@@ -527,10 +527,11 @@ describe("standalone capture and memory hooks", () => {
         assert.ok(!context.includes("PRIVATE"))
         return context
       }
-      assert.match(run(cursor ? "sessionStart" : "SessionStart"), /memory_recall/)
-      if (leg === "codex") assert.match(run("SessionStart", undefined, "\ufeff", "\ufeff"), /memory_recall/)
+      const recallTool = /recall_memories/
+      assert.match(run(cursor ? "sessionStart" : "SessionStart"), recallTool)
+      if (leg === "codex") assert.match(run("SessionStart", undefined, "\ufeff", "\ufeff"), recallTool)
       if (leg !== "claude") assert.match(run(cursor ? "postToolUse" : "PostToolUse", leg === "codex" ? "apply_patch" : "Read"), /refs/)
-      assert.equal(run(cursor ? "postToolUse" : "PostToolUse", "system_model_fetch"), "")
+      assert.equal(run(cursor ? "postToolUse" : "PostToolUse", "get_system_model_record"), "")
       if (leg === "claude") {
         assert.ok(hooks.SessionStart.every(group => group.hooks.every(hook => hook.type !== "mcp_tool")),
           "Opening an idle host must not perform a System Model read")
@@ -538,7 +539,7 @@ describe("standalone capture and memory hooks", () => {
       if (leg === "codex") {
         // Codex's one System Model read is the seed. Codex runs SessionStart hooks when the first turn starts
         // (codex-rs/core/src/session/turn.rs, run_pending_session_start_hooks), so an idle host reads nothing.
-        assert.deepEqual(hooks.SessionStart.flatMap(group => group.hooks.filter(hook => hook.type === "mcp_tool").map(hook => hook.tool)), ["memory_recall"])
+        assert.deepEqual(hooks.SessionStart.flatMap(group => group.hooks.filter(hook => hook.type === "mcp_tool").map(hook => hook.tool)), ["recall_memories"])
       }
       if (leg === "claude") {
         const scratch = mkdtempSync(join(tmpdir(), "bonez-file-hook-"))
@@ -554,11 +555,13 @@ describe("standalone capture and memory hooks", () => {
         } finally {
           rmSync(scratch, { recursive: true, force: true })
         }
-        assert.match(run("UserPromptSubmit", undefined, "", "", "Plan a change to acme/api/src/refund.py"), /memory_recall/)
+        assert.match(run("UserPromptSubmit", undefined, "", "", "Plan a change to acme/api/src/refund.py"), /recall_memories/)
         assert.equal(run("UserPromptSubmit", undefined, "", "", "Thanks!"), "")
-        const tool = "mcp__plugin_bonez_bonez__system_model_fetch"
+        const tool = "mcp__plugin_bonez_bonez__get_system_model_record"
         assert.ok(hooks.PostToolUse.some(entry => new RegExp(entry.matcher).test(tool)))
-        assert.match(run("PostToolUse", tool), /Before sending an answer.*memory_cite/)
+        assert.match(run("PostToolUse", tool), /Cite the sources in your answer/)
+        // One process per file touch: the recall hook also records the touch, so no separate tool-use hook is wired.
+        assert.ok(!JSON.stringify(hooks).includes("tool-use"))
       }
       if (cursor) assert.match(hooks.stop[0].command, /turn-end/)
       else assert.match(hooks.SessionEnd[0].hooks[0].command, /session-end/)
@@ -582,7 +585,7 @@ describe("the session seed, over each harness's own sign-in", () => {
     })
     // Nothing adds a seed in Claude Code, so the context never points at one (tests/recall_args.test.mjs has the arguments).
     const context = JSON.parse(out.stdout).hookSpecificOutput.additionalContext
-    assert.match(context, /call memory_recall with \{[^}]*"message":"<the task in one sentence>"[^}]*\} once, before planning: no Bonez seed is added/)
+    assert.match(context, /call recall_memories with \{[^}]*"message":"<the task in one sentence>"[^}]*\} once, before planning: no Bonez seed is added/)
     assert.doesNotMatch(context, /seed already in context/)
   })
 
@@ -597,7 +600,7 @@ describe("the session seed, over each harness's own sign-in", () => {
     const seeds = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((g) =>
       g.hooks.filter((h) => h.type === "mcp_tool").map((h) => ({ event, matcher: g.matcher, ...h }))))
     assert.deepEqual(seeds, [{ event: "SessionStart", matcher: "^(startup|clear)$", type: "mcp_tool", server: "bonez",
-      tool: "memory_recall", timeout: 5, statusMessage: "Loading what Bonez knows" }])
+      tool: "recall_memories", timeout: 5, statusMessage: "Loading what Bonez knows" }])
     assert.ok(JSON.parse(read("codex", ".mcp.json")).mcpServers.bonez, "the hook names the plugin's own server")
     const matcher = new RegExp(seeds[0].matcher)
     for (const source of ["startup", "clear"]) assert.match(source, matcher)
@@ -606,13 +609,13 @@ describe("the session seed, over each harness's own sign-in", () => {
     assert.ok(hooks.SessionStart[0].hooks.every((h) => h.type === "command"))
   })
 
-  test("Cursor has no prompt hook; its session-start context and its rule ask the agent to call memory_recall", () => {
+  test("Cursor has no prompt hook; its session-start context and its rule ask the agent to call recall_memories", () => {
     const hooks = JSON.parse(read("cursor", "hooks/hooks.json")).hooks
     assert.equal(hooks.beforeSubmitPrompt, undefined, "beforeSubmitPrompt's output is only {continue, user_message}: it cannot add context")
     const out = spawnSync("bash", [join(REPO, "cursor/hooks/session-sync.sh"), "recall"], {
       cwd: REPO, encoding: "utf8", input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: "c-1" }),
     })
-    assert.match(JSON.parse(out.stdout).additional_context, /call memory_recall with \{[^}]*"message":"<the task in one sentence>"[^}]*\} once, before planning: no Bonez seed is added/)
+    assert.match(JSON.parse(out.stdout).additional_context, /call recall_memories with \{[^}]*"message":"<the task in one sentence>"[^}]*\} once, before planning: no Bonez seed is added/)
     assert.match(read("cursor", "rules", "bonez.mdc"), /When the work needs project context[^\n]*call `memory_recall\(\{repo, message\}\)` once/)
   })
 

@@ -67,6 +67,7 @@ import {
 import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
+import { SCOPE_READ, SCOPE_UPLOAD, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
 
@@ -289,7 +290,58 @@ function readJsonSafe(path, fallback) {
   }
 }
 
-const loadConfig = () => readJsonSafe(configPath(), null)
+// Capture's settings: config.json holds what capture decides (scope, repos, whether it is on), and the sign-in
+// itself, the key or the OAuth tokens, is the computer credential (lib/credential.mjs), the one every tool's hooks
+// read. A config.json from before that, with a key or tokens in it, moves into the credential the first time it is
+// read: the secret leaves config.json and no sign-in is asked for again.
+function configFromCredential(file, cred) {
+  const { apiKey: _key, oauth: _oauth, ...settings } = file ?? {}
+  const auth = cred.refresh_token || cred.expires_at
+    ? { oauth: { accessToken: cred.token, refreshToken: cred.refresh_token, ...(cred.expires_at && { expiresAt: Date.parse(cred.expires_at) }),
+      gateway: cred.server, ...(cred.client_id && { clientId: cred.client_id }), ...(cred.issuer && { issuer: cred.issuer }) } }
+    : { apiKey: cred.token }
+  // On only when the person said yes (the file, if it speaks) and the server issued the upload scope with the sign-in.
+  return { scope: "global", repos: [], ...settings, ...auth, gateway: cred.server, enabled: settings.enabled !== false && savingOn(cred) }
+}
+
+// `extra`: what the caller knows about the sign-in itself (scopes and org from the connect page); the rest of an
+// existing credential (its org, scopes, telemetry choice) is kept.
+function credentialFromConfig(cfg, previous, extra = {}) {
+  const oauth = cfg.apiKey ? undefined : cfg.oauth
+  // The server the key or sign-in was issued by (a key from before it was recorded can only be Bonez's own).
+  const server = credentialServer(cfg) ?? (BONEZ_OPERATED_HOSTS.has(new URL(gatewayBaseUrl()).hostname) ? gatewayBaseUrl() : "https://gateway.bonez.io")
+  return {
+    ...previous,
+    server: new URL(server).origin,
+    org: extra.org ?? previous?.org ?? "",
+    token: cfg.apiKey ?? oauth?.accessToken ?? "",
+    refresh_token: oauth?.refreshToken ?? null,
+    expires_at: oauth?.expiresAt ? new Date(oauth.expiresAt).toISOString() : null,
+    // `install` and `login` bring a sessions-only sign-in: upload, nothing to recall with.
+    scopes: extra.scopes ?? previous?.scopes ?? [SCOPE_UPLOAD],
+    session_saving: Boolean(cfg.enabled),
+    ...(oauth?.clientId && { client_id: oauth.clientId }),
+    ...(oauth?.issuer && { issuer: oauth.issuer }),
+  }
+}
+
+function loadConfig() {
+  const file = readJsonSafe(configPath(), null)
+  let cred = readCredential()
+  if (!cred && hasCredential(file)) {
+    // Best effort: when it cannot be written, config.json keeps working as before.
+    try {
+      cred = credentialFromConfig(file, undefined)
+      writeCredential(cred)
+      cred = readCredential()
+      const { apiKey: _key, oauth: _oauth, ...settings } = file
+      if (cred) writeJsonAtomic(configPath(), settings, 0o600)
+    } catch {
+      return file
+    }
+  }
+  return cred ? configFromCredential(file, cred) : file
+}
 // Write-then-rename: `status` or a hook's own read can run concurrently with an in-flight
 // background upload's write, and a plain writeFileSync can be read mid-write (a torn read) by
 // whoever gets there first. rename() is atomic on the same filesystem, so a reader only ever
@@ -301,8 +353,22 @@ function writeJsonAtomic(path, value, mode) {
   renameSync(tmp, path)
 }
 
-function saveConfig(cfg) {
-  writeJsonAtomic(configPath(), cfg, 0o600)
+function saveConfig(cfg, extra) {
+  const previous = readCredential()
+  if (!hasCredential(cfg)) {
+    // Logging out, or never signed in: no credential stays behind a config that has none.
+    if (previous) clearCredential()
+    writeJsonAtomic(configPath(), cfg, 0o600)
+    return
+  }
+  try {
+    writeCredential(credentialFromConfig(cfg, previous, extra))
+  } catch {
+    writeJsonAtomic(configPath(), cfg, 0o600) // the credential cannot be written here: the config keeps it
+    return
+  }
+  const { apiKey: _key, oauth: _oauth, ...settings } = cfg
+  writeJsonAtomic(configPath(), settings, 0o600)
 }
 
 // Two credential lanes now (see the credential section below), so "installed" can no longer
@@ -450,7 +516,7 @@ function gatewaySource() {
   if (process.env.BONEZ_GATEWAY_URL) return "BONEZ_GATEWAY_URL"
   if (process.env.BONEZ_MCP_URL) return "BONEZ_MCP_URL"
   if (rememberedServer()) return "the Bonez server you installed from"
-  if (credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))) {
+  if (readCredential()?.server || credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))) {
     return "the server session saving was set up with"
   }
   return "the default"
@@ -521,7 +587,7 @@ function gatewayBaseUrl() {
   if (remembered) return remembered
   // The server the credential is for: a key or sign-in is only good there.
   // Resolved without `dataDir()`, whose answer is cached for the process on first use.
-  const own = credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))
+  const own = readCredential()?.server || credentialServer(readJsonSafe(join(resolveDataDir(process.env.CLAUDE_PLUGIN_DATA), "config.json"), {}))
   if (own && captureGatewayAllowed(own)) return own
   return "https://gateway.bonez.io"
 }
@@ -642,6 +708,19 @@ async function cmdHook(agent, event) {
   // The upload ends the session for teammates; its presence is no longer needed.
   const id = liveSessionId(agent, payload)
   if (event === "session-end" && typeof id === "string" && SESSION_ID_RE.test(id)) forgetPresence(id)
+}
+
+// The tool-use hook for a payload already read: the recall hook calls it, so one file touch is one process, not two.
+// Local reads and one append, and nothing at all unless capture is on and announced this session.
+function recordToolUse(agent, payload) {
+  try {
+    if (disabledByEnv() || !payload || typeof payload !== "object") return
+    const cfg = loadConfig()
+    if (!cfg?.enabled || !hasCredential(cfg)) return
+    recordTouch(agent, payload)
+  } catch {
+    /* a hook never fails the session */
+  }
 }
 
 function spawnWorker(args) {
@@ -1167,6 +1246,14 @@ async function resolveBearer(cfg, gatewayUrl) {
   const oauth = cfg.oauth
   if (!oauth?.refreshToken && !oauth?.accessToken) {
     throw new Error("no credential installed — run `login`, or `install <bnz_...key>`")
+  }
+  // The computer credential refreshes in lib/credential.mjs, under its own lock, so the hooks that recall with the
+  // same sign-in and this uploader never present one refresh token twice.
+  const held = readCredential()
+  if (held && (held.token === oauth.accessToken || (oauth.refreshToken && held.refresh_token === oauth.refreshToken))) {
+    const fresh = await freshCredential(held, { throwing: true })
+    cfg.oauth = { ...cfg.oauth, accessToken: fresh.token, refreshToken: fresh.refresh_token, ...(fresh.expires_at && { expiresAt: Date.parse(fresh.expires_at) }) }
+    return fresh.token
   }
   if (oauth.accessToken && oauth.expiresAt && Date.now() < oauth.expiresAt - TOKEN_SKEW_MS) {
     return oauth.accessToken
@@ -2359,7 +2446,7 @@ async function cmdOptinWorker(nonce) {
       oauth: { ...tokens, gateway: gatewayBaseUrl() },
       installedAt: new Date().toISOString(),
       via: "offer",
-    })
+    }, { scopes: [SCOPE_UPLOAD] })
     const { pending: _done, ...rest } = readOptin()
     writeOptin({ ...rest, enabledAt: Date.now() })
     await log("opt-in: approved in the browser — capture is on (global)")
@@ -2384,6 +2471,9 @@ async function cmdOn() {
   }
   const { declinedAt: _no, ...state } = readOptin()
   const nonce = createHash("sha256").update(`${process.pid}:${Date.now()}:${Math.random()}`).digest("hex").slice(0, 16)
+  // This computer already has a Bonez sign-in, but one that cannot upload sessions (the answer on the setup page was
+  // no): the same page asks again, and its answer replaces that sign-in with one that can.
+  if (readCredential()) return cmdOnViaSetupPage(state, nonce)
   writeOptin({ ...state, pending: { nonce, startedAt: Date.now() } })
   if (!spawnWorker(["_optin", nonce])) {
     console.error("bonez session capture: could not start the sign-in. Run `login --global` instead.")
@@ -2408,6 +2498,28 @@ async function cmdOn() {
     }
   }
   console.error(`bonez session capture: the sign-in did not start. See ${logFilePath()}, or run \`login --global\`.`)
+  process.exitCode = 1
+}
+
+async function cmdOnViaSetupPage(state, nonce) {
+  writeOptin({ ...state, connect: { nonce } })
+  if (!startConnectWorker({ opener: "installer", nonce })) {
+    console.error("bonez session capture: could not start the setup. Run `connect` instead.")
+    process.exitCode = 1
+    return
+  }
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    await sleep(100)
+    const c = readOptin().connect
+    if (c?.nonce !== nonce) break
+    if (c.url) {
+      console.log(["Open this page and answer yes to \"save your sessions\", to turn Bonez session capture on for this computer:", `  ${c.url}`, "Check with `status` afterwards."].join("\n"))
+      return
+    }
+    if (c.error) break
+  }
+  console.error(`bonez session capture: the setup did not start. See ${logFilePath()}.`)
   process.exitCode = 1
 }
 
@@ -2721,13 +2833,18 @@ function takeBackfillPairing() {
 
 // Save the sessions key the way `connect` always has: every repo, from the setup page, for the gateway it
 // was paired with. `announce`: the next session start says it once (a hook collected it, nobody saw it).
-function saveConnectedKey(key, gateway, { announce = false, backfill = false } = {}) {
-  const cfg = { enabled: true, scope: "global", repos: [], apiKey: key, gateway, installedAt: new Date().toISOString(), via: "connect" }
-  saveConfig(cfg)
+// `answer` is what the page said ({ on, key, org, scopes }): the key is the computer credential, with recall (read and
+// memory) whatever the answer, and upload too when saving is on. A server from before it said which scopes the key
+// holds gets the upload one when the answer is yes, and recall nothing.
+function saveConnectedKey(answer, gateway, { announce = false, backfill = false } = {}) {
+  const on = Boolean(answer.on)
+  const cfg = { enabled: on, scope: "global", repos: [], apiKey: answer.key, gateway, installedAt: new Date().toISOString(), via: "connect" }
+  const scopes = normalizeScopes(Array.isArray(answer.scopes) && answer.scopes.length ? answer.scopes : on ? [SCOPE_UPLOAD] : [])
+  saveConfig(cfg, { scopes, ...(typeof answer.org === "string" && { org: answer.org }) })
   // An offer still in flight sees its pending link gone and stops.
   const { declinedAt: _no, pending: _offer, announcedAt: _said, backfillStartedAt: _bf, ...state } = readOptin()
   const now = Date.now()
-  writeOptin({ ...state, enabledAt: now, enabledVia: "connect", ...(backfill && { backfillStartedAt: now }), ...(!announce && { announcedAt: now }) })
+  writeOptin({ ...state, ...(on ? { enabledAt: now, enabledVia: "connect" } : { declinedAt: now }), ...(backfill && { backfillStartedAt: now }), ...(!announce && { announcedAt: now }) })
   return cfg
 }
 
@@ -2817,7 +2934,7 @@ async function waitForAnswer(p, { nonce } = {}) {
     }
   }
 
-  if (!answer.on) {
+  if (!answer.on && !validKey(answer.key)) {
     clearPending(p.code)
     markConnect(nonce, { result: "off" })
     return finish({ answer: { on: false } }, "Session saving stays off. You can turn it on later with /bonez:capture on.")
@@ -2828,8 +2945,14 @@ async function waitForAnswer(p, { nonce } = {}) {
     return finish({ error }, error)
   }
   // The page already said it is on, so the next session start does not say it again.
-  const cfg = saveConnectedKey(answer.key, p.gateway)
+  const cfg = saveConnectedKey(answer, p.gateway)
   clearPending(p.code)
+  if (!answer.on) {
+    // A key came with the "no": this computer still recalls from Bonez.
+    markConnect(nonce, { result: "off" })
+    report({ answer: { on: false } })
+    return finish({ ok: true }, "Session saving stays off; Bonez is connected for recall. You can turn saving on later with /bonez:capture on.")
+  }
   markConnect(nonce, { result: "on" })
   report({ answer: { on: true, backfill: Boolean(answer.backfill) }, saved: true })
   await say("Session saving is on.")
@@ -2884,6 +3007,8 @@ async function collectPendingAtStart() {
   }
   if (!sessions?.on) {
     clearPending(p.code)
+    // A key may come with the "no": the computer recalls with it, nothing is uploaded.
+    if (validKey(sessions?.key)) saveConnectedKey(sessions, p.gateway, { announce: false })
     reportProgress(p.code, { answer: { on: false }, finished: true })
     await log("connect: answered in the browser while no terminal waited: session saving stays off")
     return
@@ -2894,7 +3019,7 @@ async function collectPendingAtStart() {
     await log("connect: answered in the browser, but there was no key left to collect")
     return
   }
-  saveConnectedKey(sessions.key, p.gateway, { announce: true, backfill: Boolean(sessions.backfill) && !disabledByEnv() })
+  saveConnectedKey(sessions, p.gateway, { announce: true, backfill: Boolean(sessions.backfill) && !disabledByEnv() })
   clearPending(p.code)
   reportProgress(p.code, { answer: { on: true, backfill: Boolean(sessions.backfill) }, saved: true, finished: true, ok: true })
   await log("connect: collected the key a closed terminal left behind — session saving is on (global)")
@@ -3281,7 +3406,7 @@ function cmdInstall(key, rest) {
   const repos = global ? [] : normalizeRepos(explicitRepos.length ? explicitRepos : [process.cwd()])
   // A key is minted on one Bonez server and is only sent there.
   const cfg = { enabled: true, apiKey: key, gateway: gatewayBaseUrl(), scope, repos, installedAt: new Date().toISOString() }
-  saveConfig(cfg)
+  saveConfig(cfg, { scopes: [SCOPE_UPLOAD] }) // a key for `install` is a sessions key: upload, nothing to recall with
   console.log(consentText(cfg))
 }
 
@@ -3322,7 +3447,7 @@ async function cmdLogin(rest) {
     installedAt: current.installedAt ?? new Date().toISOString(),
   }
   delete cfg.apiKey
-  saveConfig(cfg)
+  saveConfig(cfg, { scopes: [SCOPE_UPLOAD] })
   console.log(consentText(cfg))
 }
 
@@ -3336,7 +3461,7 @@ function cmdLogout() {
   delete cfg.apiKey
   cfg.enabled = false
   saveConfig(cfg)
-  console.log("bonez session capture: credential removed and capture disabled. Run `login` to set it up again.")
+  console.log("bonez session capture: credential removed and capture disabled, for every coding tool on this computer. Run `login` to set it up again.")
 }
 
 // A deliberate, human-run sweep of local Claude Code, Codex and Cursor history. NOT reachable from
@@ -3457,6 +3582,18 @@ function hookGatewayLines(cfg) {
   return lines
 }
 
+// What the computer credential allows, for `status` (never the token): recall for every coding tool, and session saving.
+function computerLines() {
+  const credential = readCredential()
+  if (!credential) return []
+  const org = credential.org ? `, organization ${credential.org}` : ""
+  return [
+    `  computer: ${new URL(credential.server).host}${org}, one sign-in for every coding tool on this computer`,
+    `  recall:   ${hasScope(credential, SCOPE_READ) ? "on (hooks read what Bonez knows with this sign-in)" : "off (this sign-in was issued without recall)"}`,
+    `  saving:   ${savingOn(credential) ? "on" : "off"}`,
+  ]
+}
+
 const when = (ms) => new Date(ms).toISOString().replace("T", " ").slice(0, 16) + " UTC"
 
 async function cmdStatus() {
@@ -3486,6 +3623,7 @@ async function cmdStatus() {
       disabledByEnv() ? " (env override BONEZ_SESSION_SYNC=0 is ALSO active)" : ""
     }`,
     `  sign-in:  ${describeCredential(cfg)}`,
+    ...computerLines(),
     `  scope:    ${cfg.scope}`,
   ]
   if (cfg.scope === "repo") {
@@ -3532,6 +3670,11 @@ function cmdEnable() {
   const cfg = loadConfig()
   if (!cfg) {
     console.log("bonez session capture: not installed. Run `bonez-session-sync.mjs install <key>` first.")
+    return
+  }
+  const credential = readCredential()
+  if (credential && !hasScope(credential, SCOPE_UPLOAD)) {
+    console.log("bonez session capture: this computer's Bonez sign-in was issued without session upload. Run `on` to answer yes on the setup page.")
     return
   }
   cfg.enabled = true
@@ -3700,6 +3843,8 @@ if (isMain) await main()
 
 export {
   allBackfillTargets,
+  pluginVersion,
+  recordToolUse,
   loadConfig,
   orgScope,
   orgVerdict,

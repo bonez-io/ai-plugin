@@ -15,7 +15,13 @@ test("completed OpenCode turns respect capture scope, redact before upload and s
   delete process.env.CLAUDE_PLUGIN_OPTION_BONEZ_URL
   const { captureOpenCode } = await import("../bin/bonez-session-sync.mjs")
   const config = { enabled: true, gateway: gateway.url, apiKey: "test", scope: "repo", repos: [dir] }
-  const configure = enabled => writeFileSync(join(dir, "config.json"), JSON.stringify({ ...config, enabled }))
+  // Capture's settings are config.json; whether it may upload is the computer credential's `session_saving`.
+  const configure = enabled => {
+    const { apiKey, gateway: server, ...settings } = config
+    writeFileSync(join(dir, "config.json"), JSON.stringify({ ...settings, enabled }))
+    writeFileSync(join(dir, "credentials.json"), JSON.stringify({ version: 1, server, org: "", token: apiKey, refresh_token: null, expires_at: null,
+      scopes: ["bonez:upload"], session_saving: enabled }))
+  }
   const session = { id: "ses_example", location: { directory: dir } }
   const forbidden = () => assert.fail("should not read transcript")
   configure(false)

@@ -1,9 +1,9 @@
 {
-  "description": "Bonez in Claude Code. Ask before memory_save and rules_write. Load System Model context and pending entity updates on prompts and file touches when a read credential is configured. Fallback: call memory_recall once, with the repository and the task in one sentence; on a session's first prompt, a reminder to make that memory_recall call. Session capture is configured separately.",
+  "description": "Bonez in Claude Code. Ask before save_memory and close_memory. Load Bonez context and pending entity updates at a session's start, on its first prompt and on file touches, using this computer's Bonez sign-in. Fallback with no sign-in: call recall_memories once, with the repository and the task in one sentence; on a session's first prompt, a reminder to make that recall_memories call. Session capture is configured separately.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "__(memory_save|rules_write)$",
+        "matcher": "__(save_memory|close_memory)$",
         "hooks": [
           {
             "type": "command",
@@ -50,16 +50,11 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/bonez-recall-hook.mjs\" claude",
             "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/bonez-session-sync.mjs\" hook claude tool-use",
-            "timeout": 5
           }
         ]
       },
       {
-        "matcher": "^mcp__plugin_bonez_bonez__system_model_fetch$",
+        "matcher": "^mcp__plugin_bonez_bonez__get_system_model_record$",
         "hooks": [
           {
             "type": "command",

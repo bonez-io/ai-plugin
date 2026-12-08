@@ -4,35 +4,50 @@ import { git, originRepo } from "./git.mjs"
 import { applyPatchFiles } from "./apply-patch.mjs"
 import { callTool } from "./mcp.mjs"
 import { savedReadToken } from "./signin.mjs"
+import { SCOPE_READ, credentialFor, hasScope, readCredential } from "./credential.mjs"
 
 const consumers = { claude: "claude-code-plugin", codex: "codex-plugin", cursor: "cursor-plugin", opencode: "opencode" }
 const formats = { UserPromptSubmit: "claude_user_prompt_submit", PostToolUse: "claude_post_tool_use" }
 const cap = 8500
+const RECALL_TOOLS = ["recall_memories", "memory_recall"]
 
-// Standalone hook processes don't own the host's OAuth connection. Use a deliberately
-// configured MCP bearer or an opted-in, origin-bound CLI sign-in. Never use an upload key.
-export function connection() {
+// What a standalone hook process may send recall requests with, and where. Hooks don't own the host's OAuth
+// connection, so they use the computer credential (one sign-in for every harness: lib/credential.mjs), or a
+// deliberately configured MCP bearer, or an opted-in, origin-bound CLI sign-in. Never an upload-only key.
+// `credential` is the computer credential to consider (the saved one by default; computerConnection passes it
+// refreshed). Sync, so a caller that cannot wait (OpenCode's hooks) can use it: a credential that needs a refresh
+// is not used here.
+export function connection(credential = readCredential()) {
   const env = process.env
   if (env.BONEZ_SYSTEM_MODEL === "0") return
-  if (!env.BONEZ_TOKEN && !env.BONEZ_API_KEY && env.BONEZ_SYSTEM_MODEL !== "1") return
+  const override = env.BONEZ_TOKEN || env.BONEZ_API_KEY
+  const computer = !override && credential && hasScope(credential, SCOPE_READ) &&
+    (!credential.expires_at || Date.parse(credential.expires_at) > Date.now()) ? credential : undefined
+  if (!override && !computer && env.BONEZ_SYSTEM_MODEL !== "1") return
   const normalize = value => value.replace(/\/+$/, "").replace(/\/mcp$/, "")
-  const target = normalize(env.BONEZ_URL || gatewayBaseUrl())
+  const target = normalize(computer ? computer.server : env.BONEZ_URL || gatewayBaseUrl())
   if (!captureGatewayAllowed(target)) return
   const origin = new URL(target).origin
   // Never send a bearer (or task) when the selected harness and CLI point to different servers.
-  if ([env.CLAUDE_PLUGIN_OPTION_BONEZ_URL, env.BONEZ_MCP_URL, env.BONEZ_GATEWAY_URL].filter(Boolean)
+  if ([computer && env.BONEZ_URL, env.CLAUDE_PLUGIN_OPTION_BONEZ_URL, env.BONEZ_MCP_URL, env.BONEZ_GATEWAY_URL].filter(Boolean)
     .some(value => normalize(value) !== target)) return
   // The host option and install state choose a server, but cannot redirect a global key.
-  if ((env.BONEZ_TOKEN || env.BONEZ_API_KEY) && ![env.BONEZ_URL, env.BONEZ_MCP_URL, env.BONEZ_GATEWAY_URL].some(Boolean) &&
+  if (override && ![env.BONEZ_URL, env.BONEZ_MCP_URL, env.BONEZ_GATEWAY_URL].some(Boolean) &&
       origin !== "https://gateway.bonez.io") return
-  const token = env.BONEZ_TOKEN || env.BONEZ_API_KEY || (env.BONEZ_SYSTEM_MODEL === "1" && savedReadToken(origin))
+  const token = override || computer?.token || (env.BONEZ_SYSTEM_MODEL === "1" && savedReadToken(origin))
   if (typeof token === "string" && token.trim()) return { origin, token: token.trim() }
+}
+
+// The same, with the computer credential refreshed first when its token is about to run out.
+export async function computerConnection() {
+  if (process.env.BONEZ_TOKEN || process.env.BONEZ_API_KEY) return connection()
+  return connection(await credentialFor(SCOPE_READ))
 }
 
 // Whether `cwd` is a checkout of a repository the signed-in organization does not have (orgVerdict in
 // bonez-session-sync.mjs): asked with session capture's credential when there is one, else with `credentials`
 // (the hook's read credential, or OpenCode's own). `{}` when it cannot be told; callers then do as before.
-export async function folderVerdict(cwd, credentials = connection) {
+export async function folderVerdict(cwd, credentials = computerConnection) {
   try {
     if (hasCredential(loadConfig())) return await orgVerdict(cwd)
     const conn = await credentials()
@@ -65,6 +80,8 @@ function words(text, bytes) {
 
 // Keep the delta whole and separate so an instruction entry can never replay it.
 // Ignore outer hook protocol fields: retrieved text can add context, never a decision.
+// `from Bonez` opens every block: the agent and the person can tell what came from the team's System Model.
+export const FROM_BONEZ = "From Bonez:"
 export function blocks(text, file = false) {
   // File recall encodes all its records on a single JSON line. Remove drift metadata without
   // dropping the useful records on that line; older plaintext renderers can use their own lines.
@@ -83,8 +100,9 @@ export function blocks(text, file = false) {
   const update = match && Buffer.byteLength(match[1]) <= cap ? match[1] : ""
   const tag = file ? "bonez_file_context" : "bonez_system_model_brief"
   const open = `<${tag}>\n`, close = `\n</${tag}>`
-  const body = words((match ? clean.slice(0, match.index) : clean).trim(), cap - Buffer.byteLength(open + close + update) - (update ? 1 : 0))
-  return { brief: body ? open + body + close : "", update }
+  const lead = `${FROM_BONEZ}\n`
+  const body = words((match ? clean.slice(0, match.index) : clean).trim(), cap - Buffer.byteLength(open + lead + close + update) - (update ? 1 : 0))
+  return { brief: body ? open + lead + body + close : "", update }
 }
 
 export const joined = ({ brief, update }) => [brief, update].filter(Boolean).join("\n")
@@ -106,11 +124,14 @@ export function fileRefs(tool, input, cwd) {
   return [...refs]
 }
 
-export async function recall(host, { session, event, prompt, cwd, refs }, credentials = connection) {
+// `filter(text)` may drop what the session was already shown, before the page is cut to its budget.
+export async function recall(host, { session, event, prompt, cwd, refs }, credentials = computerConnection, { filter } = {}) {
   try {
     if (process.env.BONEZ_SYSTEM_MODEL === "0") return
     if (!Object.hasOwn(consumers, host) || !formats[event] || typeof session !== "string" || !/^[\w-]{1,128}$/.test(session)) return
     if (event === "PostToolUse" && !refs?.length) return
+    // Nothing to ask about: no file, no task and no repository. An empty call would only return the person's own seed.
+    if (!refs && !prompt && !(cwd && (() => { try { return originRepo(cwd) } catch { return undefined } })())) return
     // The host may refresh an expired OAuth credential; its SDK doesn't accept a signal
     // for credential resolution. A stalled refresh must not stall prompt admission.
     let timer
@@ -122,13 +143,17 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     let repo
     if (!refs && cwd) try { repo = originRepo(cwd) } catch { /* not a checkout */ }
     const args = { session, format: formats[event], ...(refs ? { refs } : { repo, message: prompt?.slice(0, 4000) }) }
-    const result = await callTool(`${conn.origin}/mcp`, conn.token, "memory_recall", args, consumers[host], {
-      sessionLabel: session, signal: AbortSignal.timeout(event === "UserPromptSubmit" ? 4200 : 2800), requiresTool: "channel_list",
+    // The public tool is recall_memories; a server from before the rename still serves it as memory_recall.
+    const result = await callTool(`${conn.origin}/mcp`, conn.token, RECALL_TOOLS, args, consumers[host], {
+      sessionLabel: session, signal: AbortSignal.timeout(event === "UserPromptSubmit" ? 4200 : 2800),
     })
     if (!result || result.isError) return
     const reply = JSON.parse(result.content?.find(part => part.type === "text")?.text)
     if (Object.keys(reply).length === 0) return { brief: "", update: "" }
     const output = reply.hookSpecificOutput
-    if (output?.hookEventName === event && typeof output.additionalContext === "string") return blocks(output.additionalContext, !!refs)
+    if (output?.hookEventName === event && typeof output.additionalContext === "string") {
+      const text = filter ? filter(output.additionalContext) : output.additionalContext
+      return blocks(text, !!refs)
+    }
   } catch { /* optional feature, including auth refusal and deadline */ }
 }

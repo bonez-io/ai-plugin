@@ -329,6 +329,20 @@ service itself (the Auth0 domain) is never in the plugin: every client finds it 
 
 `tests/client_id.test.mjs` holds every static config to the one shipped id, so the script's swap always finds it.
 
+### One sign-in per computer
+
+The first Bonez hook that runs on a computer opens the Bonez setup page once. You sign in and choose whether Bonez
+saves your sessions; every coding tool on that computer then uses the same sign-in, `~/.bonez/credentials.json` (mode
+600) or an entry named `bonez` in the operating system's keychain, and a tool installed later asks nothing. It holds
+recall and session-upload access only, for one organization, and you revoke it in Settings → Bonez Plugin. The hooks
+use it to add what Bonez knows about the repository, the task and the file being opened to the session, marked
+`From Bonez`, never twice in one session. Details: [docs/computer-credential.md](docs/computer-credential.md).
+
+**Client counts.** The hooks count what they do: that one ran, in which tool and plugin version, how many records it
+added, how long it took and whether it worked. Never a prompt, a file path, a repository name or an answer. Turn them
+off with `BONEZ_TELEMETRY=0` or `"telemetry": false` in `credentials.json`. The server takes no counts yet, so none
+are sent today.
+
 ### Headless / CI: API key instead
 
 OAuth needs a browser, so CI runners, remote boxes, and servers without OAuth use an API key
@@ -836,6 +850,7 @@ claude --plugin-dir .         # load the working tree for one session
 ./tests/test_gate.sh          # hook gate tests
 ./tests/test_session_sync.sh  # session-capture tests (stub gateway, no network)
 ./tests/test_contribute.sh    # the one-time contribute uploader (stub server, fixture histories, no network)
+./tests/test_credential.sh    # the computer credential: store, refresh, scopes, one sign-in for two tools, client counts
 ./tests/test_org_scope.sh     # another organization's repository: not captured, no recall, writes refused (stub server)
 ./tests/test_package_hash.sh  # plugin tree-hash tests
 ./tests/test_plugin_push.sh   # plugin push tests, API-key and browser sign-in lanes (local fake server, no network)

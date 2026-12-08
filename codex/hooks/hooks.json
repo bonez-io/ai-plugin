@@ -35,7 +35,7 @@
           {
             "type": "mcp_tool",
             "server": "bonez",
-            "tool": "memory_recall",
+            "tool": "recall_memories",
             "timeout": 5,
             "statusMessage": "Loading what Bonez knows"
           }
@@ -62,12 +62,6 @@
             "type": "command",
             "command": "node \"$PLUGIN_ROOT/bin/bonez-recall-hook.mjs\" codex",
             "commandWindows": "node \"%PLUGIN_ROOT%/bin/bonez-recall-hook.mjs\" codex",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "node \"$PLUGIN_ROOT/bin/bonez-session-sync.mjs\" hook codex tool-use",
-            "commandWindows": "node \"%PLUGIN_ROOT%/bin/bonez-session-sync.mjs\" hook codex tool-use",
             "timeout": 5
           }
         ]

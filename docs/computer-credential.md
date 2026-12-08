@@ -1,0 +1,68 @@
+# One sign-in per computer
+
+Every coding tool on a computer that has the Bonez plugin (Claude Code, Codex, Cursor, OpenCode) uses the same
+Bonez sign-in. The first tool you open asks once; a tool you install later finds the sign-in and asks nothing.
+
+## What it is
+
+A JSON file, `~/.bonez/credentials.json` (mode 600; `%USERPROFILE%\.bonez\credentials.json` on Windows), or an entry
+named `bonez` in the operating system's keychain where there is one (macOS Keychain; on Linux `secret-tool`, when a
+session bus is running). Setting `BONEZ_CREDENTIALS_FILE`, or `BONEZ_SESSION_SYNC_DATA` (a folder), keeps it in a file
+you name instead.
+
+```json
+{
+  "version": 1,
+  "server": "https://gateway.bonez.io",
+  "org": "<organization id>",
+  "token": "...",
+  "refresh_token": "...",
+  "expires_at": "2026-12-08T12:00:00.000Z",
+  "scopes": ["bonez:read", "bonez:memory", "bonez:upload"],
+  "session_saving": true
+}
+```
+
+- `token` is a key from Bonez's setup page (no expiry, no refresh token) or an OAuth access token (refreshed with
+  `refresh_token`, one process at a time).
+- `scopes` are what the server issued: `bonez:read` and `bonez:memory` let the hooks recall what Bonez knows;
+  `bonez:upload` lets the plugin save sessions. Nothing else is ever in it, so it cannot write memories, run loops or
+  change anything.
+- `session_saving` is your answer to "save your sessions?" on the setup page. It is on only if the upload scope was
+  issued too. `/bonez:capture off` (or `bonez-session-sync.mjs disable`) turns it off for every tool at once; recall goes on.
+- One organization per computer. A folder that is a checkout of a repository your organization does not have is not
+  sent through it: nothing is recalled there and nothing is saved.
+
+## Setting up and ending it
+
+The first hook that runs on a computer with no sign-in opens the Bonez setup page once. You sign in there and choose
+whether to save sessions (one click; the last 14 days are then added). Revoke the sign-in in Bonez under
+Settings → Bonez Plugin, or remove it here with `node bin/bonez-session-sync.mjs logout`.
+
+`BONEZ_TOKEN` or `BONEZ_API_KEY` in a tool's environment still override it, for machines with no browser.
+
+## What the hooks send
+
+A hook sends your organization's Bonez server (never anywhere else) the repository's name at the start of a session,
+the task text of the first prompt, and the repository-relative path of a file the agent opens, and shows the agent
+what Bonez answers, marked `From Bonez`. An item already shown in a session is not shown again.
+
+## Client counts
+
+The plugin counts what its hooks do, to see whether they work. A count holds only:
+
+| Field | Value |
+|---|---|
+| `event` | `hook` |
+| `harness` | `claude`, `codex`, `cursor` or `opencode` |
+| `version` | the plugin version |
+| `hook` | `session-start`, `prompt` or `file-touch` |
+| `items` | how many records the hook added |
+| `ms` | how long it took |
+| `ok` | whether it worked |
+
+Never a prompt, a file path, a repository name or anything Bonez answered. Turn them off with `BONEZ_TELEMETRY=0`,
+or `"telemetry": false` in `credentials.json`.
+
+The server has no endpoint for these counts yet, so none are sent today: `bin/lib/telemetry.mjs` builds and validates
+the payload above (the contract for that endpoint) and sends it once `ENDPOINT` names the path.
