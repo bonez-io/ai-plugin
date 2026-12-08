@@ -247,11 +247,14 @@ describe("Claude Code", () => {
       assert.ok(m && existsSync(join(REPO, "plugins/claude", m[1])), command)
     }
   })
-  test("claude plugin validate --strict passes on the marketplace and both Claude packages (when claude is installed)", (t) => {
+  test("claude plugin validate passes on the marketplace --strict, the full plugin, and the directory plugin --strict (when claude is installed)", (t) => {
     const probe = spawnSync("claude", ["--version"], { encoding: "utf8" })
     if (probe.error || probe.status !== 0) return t.skip("claude is not installed; CI runs this")
-    for (const target of [".", "plugins/claude", "plugins/claude-directory"]) {
-      const args = ["plugin", "validate", join(REPO, target), "--strict"]
+    // plugins/claude is not --strict: since Claude Code 2.1.337 this also warns about its (intentional) bin/
+    // folder, a catalog-submission note that does not apply to a build that is only ever installed from the
+    // marketplace, never submitted as-is (see check.yml). --strict still matters for the other two.
+    for (const [target, strict] of [[".", true], ["plugins/claude", false], ["plugins/claude-directory", true]]) {
+      const args = ["plugin", "validate", join(REPO, target), ...(strict ? ["--strict"] : [])]
       if (target === "plugins/claude-directory") args.push("--profile", "directory")
       const r = spawnSync("claude", args, { encoding: "utf8" })
       assert.equal(r.status, 0, `${target}\n${r.stdout}${r.stderr}`)
