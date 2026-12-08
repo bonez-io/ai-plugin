@@ -129,7 +129,7 @@ async function codexTrustLine() {
 const count = async (hook, items, ok) => {
   try {
     const { pluginVersion } = await import("./bonez-session-sync.mjs")
-    await record({ harness: host, version: pluginVersion(), hook, items, ms: Date.now() - startedAt, ok })
+    record({ harness: host, version: pluginVersion(), hook, items, ms: Date.now() - startedAt, ok }) // in the background
   } catch {
     // Counts are never worth a failed hook.
   }

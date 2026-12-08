@@ -340,8 +340,8 @@ use it to add what Bonez knows about the repository, the task and the file being
 
 **Client counts.** The hooks count what they do: that one ran, in which tool and plugin version, how many records it
 added, how long it took and whether it worked. Never a prompt, a file path, a repository name or an answer. Turn them
-off with `BONEZ_TELEMETRY=0` or `"telemetry": false` in `credentials.json`. The server takes no counts yet, so none
-are sent today.
+off with `BONEZ_TELEMETRY=0` or `"telemetry": false` in `credentials.json`. They go to your Bonez server
+only, sent in the background with a short deadline: a hook never waits for them and never fails because of them.
 
 ### Headless / CI: API key instead
 

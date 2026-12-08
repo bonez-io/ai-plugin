@@ -70,5 +70,6 @@ The plugin counts what its hooks do, to see whether they work. A count holds onl
 Never a prompt, a file path, a repository name or anything Bonez answered. Turn them off with `BONEZ_TELEMETRY=0`,
 or `"telemetry": false` in `credentials.json`.
 
-The server has no endpoint for these counts yet, so none are sent today: `bin/lib/telemetry.mjs` builds and validates
-the payload above (the contract for that endpoint) and sends it once `ENDPOINT` names the path.
+They go to your Bonez server (`POST /api/plugin/telemetry`, with the same sign-in), sent by a background helper with a
+1.5 second deadline: a hook never waits for them and never fails because of them, and a count that does not arrive is
+not retried. The server accepts only the fields above and refuses anything else.

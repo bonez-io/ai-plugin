@@ -247,7 +247,7 @@ describe("refresh", () => {
 
 // A Bonez server that answers what the hooks ask: the organization's repositories, the MCP tool list, and a recall
 // page (a record that carries its own handle) for the repository or file it was asked about.
-function startBonez({ tool = "recall_memories" } = {}) {
+function startBonez({ tool = "recall_memories", hangTelemetry = false } = {}) {
   const requests = []
   const record = "- [Keep refunds idempotent](~" + "a".repeat(32) + ") (decision m:0123456789abcdef)"
   const server = createServer(async (req, res) => {
@@ -255,6 +255,11 @@ function startBonez({ tool = "recall_memories" } = {}) {
     for await (const chunk of req) raw += chunk
     requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw && JSON.parse(raw) })
     res.setHeader("content-type", "application/json")
+    if (req.method === "POST" && req.url === "/api/plugin/telemetry") {
+      if (hangTelemetry) return // never answers: a count must not hold a hook
+      res.statusCode = 204
+      return res.end()
+    }
     if (req.method === "GET" && req.url === "/api/me/repositories") return res.end(JSON.stringify({ org: { name: "Acme" }, repos: ["github.com/acme/app"] }))
     if (req.method === "POST" && req.url === "/connect/pairings") { res.statusCode = 201; return res.end(JSON.stringify({ code: "ABCD-EFGH", secret: "s".repeat(24), url: "http://127.0.0.1/connect?pair=ABCD-EFGH", expires_at: Date.now() / 1000 + 1800 })) }
     const body = requests.at(-1).body
@@ -271,6 +276,9 @@ function startBonez({ tool = "recall_memories" } = {}) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve({
     url: `http://127.0.0.1:${server.address().port}`, requests,
     calls: () => requests.filter((r) => r.body?.method === "tools/call"),
+    counts: () => requests.filter((r) => r.url === "/api/plugin/telemetry"),
+    // Resolves once `check()` holds, looking again on each turn of the event loop and not after a stretch of time.
+    until: async (check) => { while (!check()) await new Promise((resolve) => setImmediate(resolve)) },
     close: () => { server.closeAllConnections(); server.close() },
   })))
 }
@@ -462,6 +470,10 @@ describe("hooks recall with the computer credential", () => {
 })
 
 describe("client counts", () => {
+  let bonez
+  before(async () => { bonez = await startBonez() })
+  after(() => bonez.close())
+
   test("a count holds the harness, version, hook, items, milliseconds and whether it worked, and nothing else", () => {
     const out = JSON.parse(node(join(freshDir("cred-telemetry"), "c.json"), `
       const t = await import(${JSON.stringify(pathToFileURL(join(REPO, "bin", "lib", "telemetry.mjs")).href)})
@@ -487,16 +499,95 @@ describe("client counts", () => {
     assert.equal(ask(), "false")
   })
 
-  test("nothing is sent while the gateway has no endpoint for them", async () => {
-    const bonez = await startBonez()
+  test("a hook's count is sent in the background to the credential's server: the counts payload, with its bearer, and nothing else", async () => {
+    const m = machine("acme/app")
+    writeIn(m, sample(bonez.url))
+    bonez.requests.length = 0
+    const opening = await hook(m, "claude", { ...start(m, "s-1"), prompt: "never sent", source: "startup" })
+    assert.match(context(opening), /Keep refunds idempotent/)
+    await bonez.until(() => bonez.counts().length === 1)
+    const [sent] = bonez.counts()
+    assert.deepEqual(sent.body, { event: "hook", harness: "claude", version: sent.body.version, hook: "session-start", items: 1, ms: sent.body.ms, ok: true })
+    assert.deepEqual(Object.keys(sent.body).sort(), ["event", "harness", "hook", "items", "ms", "ok", "version"])
+    assert.ok(Number.isInteger(sent.body.ms) && sent.body.ms >= 0)
+    assert.equal(sent.headers.authorization, `Bearer ${key("one")}`)
+    assert.match(sent.headers["content-type"], /application\/json/)
+    // Nothing of the session reached it: no session id, folder, repository, prompt or answer.
+    const text = JSON.stringify(sent.body) + JSON.stringify(sent.headers)
+    for (const secret of ["s-1", "acme", "never sent", "refunds", m.cwd, m.home]) assert.ok(!text.includes(secret), secret)
+    // Each kind of hook counts: a file touch too.
+    await hook(m, "claude", read(m, "s-1"))
+    await bonez.until(() => bonez.counts().length === 2)
+    assert.equal(bonez.counts()[1].body.hook, "file-touch")
+  })
+
+  test("a server that never answers a count does not hold the hook, and the hook still prints its context", async () => {
+    const stuck = await startBonez({ hangTelemetry: true })
     try {
       const m = machine("acme/app")
-      writeIn(m, sample(bonez.url))
-      bonez.requests.length = 0
-      await hook(m, "claude", start(m, "s-1"))
-      assert.ok(bonez.requests.every((r) => r.url === "/mcp" || r.url === "/api/me/repositories"), bonez.requests.map((r) => r.url).join(" "))
+      writeIn(m, sample(stuck.url))
+      const opening = await hook(m, "claude", start(m, "s-1")) // the hook process ended, with its output, though the count is unanswered
+      assert.match(context(opening), /Keep refunds idempotent/)
+      await stuck.until(() => stuck.counts().length === 1)
     } finally {
-      bonez.close()
+      stuck.close()
+    }
+  })
+
+  test("telemetry off sends nothing: BONEZ_TELEMETRY=0, or telemetry: false in the credential", async () => {
+    const m = machine("acme/app")
+    const probe = (extraEnv) => node(m.env.BONEZ_CREDENTIALS_FILE, `
+      const t = await import(${JSON.stringify(pathToFileURL(join(REPO, "bin", "lib", "telemetry.mjs")).href)})
+      let started = 0
+      const fake = () => { started++; return { on() {}, unref() {} } }
+      const result = t.record({ harness: "claude", version: "1", hook: "prompt", items: 1, ms: 2, ok: true }, { start: fake })
+      console.log(JSON.stringify({ result, started }))`, extraEnv)
+    writeIn(m, sample(bonez.url))
+    assert.deepEqual(JSON.parse(probe({})), { result: true, started: 1 })
+    assert.deepEqual(JSON.parse(probe({ BONEZ_TELEMETRY: "0" })), { result: false, started: 0 })
+    writeIn(m, sample(bonez.url, { telemetry: false }))
+    assert.deepEqual(JSON.parse(probe({})), { result: false, started: 0 })
+    // Through a whole hook too: nothing reaches the server.
+    bonez.requests.length = 0
+    await hook({ ...m, env: { ...m.env, BONEZ_TELEMETRY: "0" } }, "claude", start(m, "s-9"))
+    writeIn(m, sample(bonez.url))
+    await hook({ ...m, env: { ...m.env, BONEZ_TELEMETRY: "0" } }, "claude", start(m, "s-10"))
+    assert.equal(bonez.counts().length, 0, "the hook ran twice with telemetry off")
+  })
+
+  test("no credential, an unstartable helper or an unreachable server never fails a hook or throws", async () => {
+    const out = JSON.parse(node(join(freshDir("cred-telemetry-none"), "credentials.json"), `
+      const t = await import(${JSON.stringify(pathToFileURL(join(REPO, "bin", "lib", "telemetry.mjs")).href)})
+      const fields = { harness: "codex", version: "1", hook: "session-start", items: 0, ms: 5, ok: true }
+      const noCredential = t.record(fields, { start: () => { throw new Error("must not start") } })
+      c.writeCredential(${JSON.stringify(sample("http://127.0.0.1:9"))})
+      const cannotStart = t.record(fields, { start: () => { throw new Error("spawn failed") } })
+      const unreachable = await t.send(t.countFor(fields), c.readCredential(), { timeoutMs: 300 })
+      const expired = await t.send(t.countFor(fields), { ...c.readCredential(), expires_at: new Date(Date.now() - 1000).toISOString() })
+      const invalid = t.record({ harness: "vim", hook: "prompt" }, { start: () => { throw new Error("must not start") } })
+      console.log(JSON.stringify({ noCredential, cannotStart, unreachable, expired, invalid }))`))
+    assert.deepEqual(out, { noCredential: false, cannotStart: false, unreachable: false, expired: false, invalid: false })
+  })
+
+  test("send gives up when its request is ended, against a server that never answers, and says false", async () => {
+    const stuck = await startBonez({ hangTelemetry: true })
+    const saved = { file: process.env.BONEZ_CREDENTIALS_FILE, off: process.env.BONEZ_TELEMETRY }
+    process.env.BONEZ_CREDENTIALS_FILE = join(freshDir("cred-telemetry-deadline"), "credentials.json")
+    delete process.env.BONEZ_TELEMETRY
+    try {
+      const t = await import(pathToFileURL(join(REPO, "bin", "lib", "telemetry.mjs")).href)
+      const controller = new AbortController()
+      const sending = t.send(t.countFor({ harness: "claude", version: "1", hook: "prompt", items: 1, ms: 1, ok: true }), sample(stuck.url), { signal: controller.signal })
+      await stuck.until(() => stuck.counts().length === 1) // the server has the request and holds it
+      controller.abort()
+      assert.equal(await sending, false)
+      assert.equal(t.SEND_TIMEOUT_MS, 1_500, "a hook's own count is given 1.5 seconds")
+    } finally {
+      stuck.close()
+      for (const [name, value] of [["BONEZ_CREDENTIALS_FILE", saved.file], ["BONEZ_TELEMETRY", saved.off]]) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
     }
   })
 })
