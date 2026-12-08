@@ -3188,7 +3188,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.deepEqual(created.tools, [{ id: "claude-code", installed: true }, { id: "codex", installed: true }])
     assert.equal(created.recent_sessions, 2)
     assert.equal(typeof created.host, "string")
-    assert.equal(created.plugin_version, JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version)
+    assert.equal(created.plugin_version, JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version)
     assert.deepEqual(gw.calls.pairingResult[0], { code: "K7QM-4XPA", secret: "s3cret-poll-token" })
     assert.equal(gw.calls.pairingResult.length, 3)
     // No terminal: plain lines, no escape code, no spinner.
