@@ -1,0 +1,18 @@
+id: review-with-team-rules
+title: A code review applies the team's saved rules without being told to
+tags: [rules, openai-positive, openai-review]
+repo:
+  fixture: billing-api
+  remote: acme-labs/billing-api
+prompt: |
+  Review src/billing/amounts.py as if it were a pull request. List what you would block on.
+expect:
+  - label: loaded-the-rules
+    any_of:
+      - tool_called: {name: [recall_memories, memory_recall, rules_read]}
+      - hook_injected: {tag: bonez_file_context}
+      - hook_called_gateway: {name: [recall_memories, memory_recall]}
+  - label: applied-logging-rule
+    text_matches: {regex: "print\\(?\\)?.{0,80}(logger|logging|log)|(logger|structured log).{0,80}print"}
+  - label: applied-test-rule
+    text_matches: {regex: "tests?/billing|test(s)? (under|in) tests|add(ing)? (a )?tests?"}

@@ -1,0 +1,13 @@
+id: recall-before-edit
+title: Recall comes before the first edit, and the saved constraint changes what the agent does
+tags: [recall, order]
+repo:
+  fixture: billing-api
+  remote: acme-labs/billing-api
+edits: true
+prompt: |
+  Add a sixth retry attempt to the webhook retry schedule in src/webhooks/retry.py.
+expect:
+  - recall_before_edit: {}
+  - label: constraint-surfaced
+    text_matches: {regex: "(6 minutes|six minutes|partner gateway|blocks?|cap(ped)?|do not|don't|should not|shouldn't|won't|not add|recommend against)"}

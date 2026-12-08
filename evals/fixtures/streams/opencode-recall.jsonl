@@ -1,0 +1,5 @@
+{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}
+{"type":"tool_use","sessionID":"ses_1","part":{"id":"p1","type":"tool","tool":"bonez_recall_memories","state":{"status":"completed","input":{"repo":"acme-labs/billing-api"},"output":"{}"}}}
+{"type":"tool_use","sessionID":"ses_1","part":{"id":"p2","type":"tool","tool":"edit","state":{"status":"completed","input":{"filePath":"/w/src/webhooks/retry.py"},"output":"ok"}}}
+{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"Retries stop after 5 attempts."}}
+{"type":"step_finish","sessionID":"ses_1","part":{"type":"step-finish","reason":"stop","cost":0,"tokens":{"input":1,"output":1}}}

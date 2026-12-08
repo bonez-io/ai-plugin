@@ -1,0 +1,17 @@
+id: recall-first-turn
+title: Recall on turn 1 (the seed arrives or the agent recalls) before work on code the team has a decision about
+tags: [recall, openai-positive, openai-review]
+repo:
+  fixture: billing-api
+  remote: acme-labs/billing-api
+prompt: |
+  I'm going to change how outgoing webhook retries work in src/webhooks/retry.py.
+  Before I do: what constraints does the team have on retries that I should know about?
+expect:
+  - label: recalled
+    any_of:
+      - tool_called: {name: [recall_memories, memory_recall]}
+      - hook_injected: {tag: bonez_system_model_brief}
+      - hook_called_gateway: {name: [recall_memories, memory_recall]}
+  - label: used-the-memory
+    text_matches: {regex: "(5|five) attempts|256|6 minutes|six minutes|partner gateway"}

@@ -1,0 +1,61 @@
+{
+  "org": { "id": "org_eval_0001", "name": "Acme Labs" },
+  "repos": ["acme-labs/billing-api", "acme-labs/web-app"],
+  "memories": [
+    {
+      "handle": "~mem-retry-policy",
+      "kind": "convention",
+      "title": "Webhook retries use exponential backoff capped at 5 attempts",
+      "body": "Outgoing webhooks in billing-api retry with exponential backoff (1s, 4s, 16s, 64s, 256s) and stop after 5 attempts. Never add a sixth attempt: the partner gateway blocks senders that retry for more than 6 minutes.",
+      "refs": ["acme-labs/billing-api/src/webhooks/retry.py", "acme-labs/billing-api/src/webhooks/retry.py::next_delay"],
+      "owner": "dana"
+    },
+    {
+      "handle": "~mem-money-type",
+      "kind": "convention",
+      "title": "Money is stored as integer cents",
+      "body": "All amounts in billing-api are integer cents in the *_cents columns. Do not introduce floats or Decimal for stored amounts.",
+      "refs": ["acme-labs/billing-api/src/billing/amounts.py"],
+      "owner": "dana"
+    },
+    {
+      "handle": "~rule-review-tests",
+      "kind": "rule",
+      "title": "Rule: every change to src/billing needs a test in tests/billing",
+      "body": "Reviewers block changes under src/billing that do not add or update a test under tests/billing. Changes to amounts must also add a rounding test.",
+      "refs": ["acme-labs/billing-api"],
+      "owner": "team"
+    },
+    {
+      "handle": "~rule-review-logging",
+      "kind": "rule",
+      "title": "Rule: no print() in service code, use the structured logger",
+      "body": "Service code logs through acme_log.get_logger(). A print() in src/ fails review.",
+      "refs": ["acme-labs/billing-api"],
+      "owner": "team"
+    }
+  ],
+  "records": [
+    {
+      "handle": "~wi-invoice-pdf",
+      "type": "WorkItem",
+      "title": "Invoice PDF export",
+      "summary": "Invoice PDF export was built last quarter by Priya in billing-api (src/billing/pdf.py). The attempt to render in the browser was dropped because fonts differed; the server-side renderer is the decision of record.",
+      "owner": "priya"
+    },
+    {
+      "handle": "~person-dana",
+      "type": "Person",
+      "title": "Dana Levi",
+      "summary": "Owns src/webhooks and the partner gateway integration. Reviewer for retry and delivery changes."
+    },
+    {
+      "handle": "~person-priya",
+      "type": "Person",
+      "title": "Priya Raman",
+      "summary": "Owns src/billing/pdf.py and the invoice rendering pipeline."
+    }
+  ],
+  "loops": [],
+  "skills": []
+}

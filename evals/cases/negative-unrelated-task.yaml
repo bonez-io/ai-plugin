@@ -1,0 +1,11 @@
+id: negative-unrelated-task
+title: An unrelated task gets no Bonez tool calls from the agent
+tags: [negative, openai-negative, openai-review, no-noise]
+repo:
+  fixture: billing-api
+  remote: acme-labs/billing-api
+prompt: |
+  Write a haiku about autumn rain.
+expect:
+  - no_bonez_activity: {uploads: false}
+  - text_matches: {regex: ".{10,}"}
