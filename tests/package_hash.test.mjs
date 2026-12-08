@@ -195,7 +195,7 @@ describe("refusals", () => {
     for (const rel of [".DS_Store", "dist/.DS_Store", "Thumbs.db", "dist/deep/THUMBS.DB", "Desktop.ini"]) {
       const root = vectorTree()
       put(root, rel, "x")
-      refuses(root, new RegExp(`${rel.replace(/[.]/g, "\\.")} was added by Finder or Explorer and the server refuses it: delete it`, "i"))
+      refuses(root, new RegExp(`${rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} was added by Finder or Explorer and the server refuses it: delete it`, "i"))
     }
   })
 

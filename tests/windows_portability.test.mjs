@@ -49,7 +49,8 @@ describe("line endings", () => {
     const attrs = readFileSync(join(REPO, ".gitattributes"), "utf8")
     assert.match(attrs, /^\* +text=auto +eol=lf$/m)
     for (const pattern of ["*.sh", "*.mjs", "*.json", "*.md"]) {
-      assert.match(attrs, new RegExp(`^${pattern.replace("*", "\\*").replace(".", "\\.")} +text +eol=lf$`, "m"), pattern)
+      const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      assert.match(attrs, new RegExp(`^${escaped} +text +eol=lf$`, "m"), pattern)
     }
   })
 
