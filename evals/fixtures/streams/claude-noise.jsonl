@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"sess-claude-3"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Autumn rain taps the roof / the street hums a slow low song / puddles hold the sky"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"haiku"}

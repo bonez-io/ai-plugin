@@ -1,0 +1,104 @@
+name: evals
+
+# Unit tests for the eval harness run on every change to evals/. The live job runs the cases on real harness CLIs
+# with real model access: nightly, and by hand or from the promote workflow (`uses: ./.github/workflows/evals.yml`)
+# before `stable` moves. A regression against evals/baseline.json fails it. See evals/README.md.
+
+on:
+  pull_request:
+    paths: ["evals/**", ".github/workflows/evals.yml"]
+  push:
+    branches: [main]
+    paths: ["evals/**", ".github/workflows/evals.yml"]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Plugin ref to evaluate (a tag such as v0.15.0, or a branch)"
+        required: false
+      harnesses:
+        description: "Comma-separated harnesses (default: every one installed)"
+        required: false
+      runs:
+        description: "Runs per case"
+        required: false
+        default: "3"
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+      harnesses:
+        type: string
+        required: false
+      runs:
+        type: string
+        required: false
+        default: "3"
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      OPENAI_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Case files are valid
+        run: node evals/run.mjs --check
+      - name: Graders, stream readers, stub gateway and runner (no model, no account)
+        run: node --test evals/test/
+
+  live:
+    if: github.event_name != 'pull_request' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      EVAL_CLAUDE_MODEL: ${{ vars.EVAL_CLAUDE_MODEL }}
+      EVAL_CODEX_MODEL: ${{ vars.EVAL_CODEX_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Harness CLIs that install from npm (the others are skipped when absent)
+        run: npm install --global @anthropic-ai/claude-code @openai/codex
+      - name: Build the plugins, when the repository has the build script
+        run: |
+          set -euo pipefail
+          if [ -f scripts/build-plugins.mjs ]; then node scripts/build-plugins.mjs; fi
+      - name: Run the evals
+        env:
+          RUNS: ${{ inputs.runs || '3' }}
+          HARNESSES: ${{ inputs.harnesses }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=(--runs "$RUNS" --fail-on-error --out evals/out)
+          if [ -n "$HARNESSES" ]; then args+=(--harness "$HARNESSES"); fi
+          if [ "$EVENT" = "schedule" ]; then args+=(--mode both); fi
+          node evals/run.mjs "${args[@]}"
+      - name: Report
+        if: always()
+        run: |
+          [ -f evals/out/report.md ] && cat evals/out/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-runs
+          path: evals/out
+          retention-days: 14

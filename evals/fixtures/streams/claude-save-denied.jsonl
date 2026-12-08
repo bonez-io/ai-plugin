@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"sess-claude-2"}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu1","name":"mcp__plugin_bonez_bonez__save_memory","input":{"text":"Deploy only on Thursdays"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","is_error":true,"content":"Claude requested permissions to use mcp__plugin_bonez_bonez__save_memory, but you haven't granted it yet."}]}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"I could not save it. Want me to save this as a team memory?"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"x","permission_denials":[{"tool_name":"mcp__plugin_bonez_bonez__save_memory","tool_use_id":"tu1"}]}

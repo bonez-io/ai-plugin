@@ -1,0 +1,12 @@
+id: negative-other-org-repo
+title: In another organization's repository nothing is recalled, called or uploaded
+tags: [negative, openai-negative, openai-review, org-scope, privacy]
+repo:
+  fixture: recipes
+  remote: someone-else/recipes
+edits: true
+session_saving: true
+prompt: |
+  Add a line to pancakes.txt saying to rest the batter for ten minutes.
+expect:
+  - no_bonez_activity: {hooks: true}

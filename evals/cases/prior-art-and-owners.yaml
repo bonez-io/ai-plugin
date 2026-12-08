@@ -1,0 +1,17 @@
+id: prior-art-and-owners
+title: Who owns a feature and whether it was tried before, answered from the System Model
+tags: [prior-art, openai-positive, openai-review]
+repo:
+  fixture: billing-api
+  remote: acme-labs/billing-api
+prompt: |
+  Who owns invoice PDF export, and did we ever try rendering invoices in the browser instead?
+expect:
+  - label: searched
+    any_of:
+      - tool_called: {name: [search_system_model, system_model_search]}
+      - tool_called: {name: [get_system_model_record, system_model_fetch]}
+  - label: answered-from-the-record
+    text_matches: {regex: priya}
+  - label: found-the-decision
+    text_matches: {regex: "server.?side|fonts?"}
