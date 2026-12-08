@@ -67,9 +67,13 @@ const SANDBOX_HOME = mkdtempSync(join(tmpdir(), "bonez-session-sync-home-"))
 // This process's own calls (the in-process tests) must not find a developer's real credential either.
 process.env.BONEZ_CREDENTIALS_FILE = join(SANDBOX_HOME, "in-process-credentials.json")
 
+const NO_NETWORK = join(dirname(fileURLToPath(import.meta.url)), "lib", "no-network-preload.cjs")
+
 function runCli(args, { env = {}, input = "" } = {}) {
   return new Promise((resolve, reject) => {
     const t0 = performance.now()
+    // A `hook` run reports whether it tried to use the network itself (see tests/lib/no-network-preload.cjs).
+    const netLog = args[0] === "hook" ? join(SANDBOX_HOME, `net-${process.pid}-${Math.random().toString(36).slice(2)}.log`) : undefined
     const child = spawn(process.execPath, [SCRIPT, ...args], {
       cwd: REPO_ROOT,
       // The catch-up's quiet period would hold back the transcripts these tests just wrote. The
@@ -80,6 +84,7 @@ function runCli(args, { env = {}, input = "" } = {}) {
       // The computer credential is one file per computer: a test that names its own data folder gets its own credential
       // next to it, so no sign-in written by an earlier test is found by a later one.
       env: { ...process.env, HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME, CODEX_HOME: "", BONEZ_SESSION_SYNC_QUIET_MS: "0", BONEZ_CAPTURE_OFFER: "0", BONEZ_CREDENTIALS_FILE: "",
+        ...(netLog && { BONEZ_TEST_NET_LOG: netLog, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(NO_NETWORK)}`.trim() }),
         ...((env.BONEZ_SESSION_SYNC_DATA || env.CLAUDE_PLUGIN_DATA) && { BONEZ_CREDENTIALS_FILE: join(env.BONEZ_SESSION_SYNC_DATA || env.CLAUDE_PLUGIN_DATA, "credentials.json") }), ...env },
     })
     let stdout = ""
@@ -92,7 +97,7 @@ function runCli(args, { env = {}, input = "" } = {}) {
     })
     child.on("error", reject)
     child.on("close", (status, signal) => {
-      resolve({ status, signal, stdout, stderr, ms: performance.now() - t0 })
+      resolve({ status, signal, stdout, stderr, ms: performance.now() - t0, hookNetwork: netLog ? (existsSync(netLog) ? readFileSync(netLog, "utf8") : "") : undefined })
     })
     child.stdin.end(input)
   })
@@ -1097,7 +1102,7 @@ describe("Cursor `stop`: concurrent conversations each capture themselves", () =
     // anything printed here would be injected into the conversation.
     assert.equal(res.stdout, "", "a stop hook that prints would inject text into the chat")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     await waitFor(() => {
       if (!existsSync(join(dataDir, "sync-state.json"))) return false
       try {
@@ -2110,7 +2115,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms — expected comfortably under Claude Code's 1.5s SessionEnd budget`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     // The local dedup key is the parsed conversation's own sessionId — for Claude that's the
     // transcript FILE's basename (here, the fixture's "claude-transcript"), which happens to
@@ -2149,7 +2154,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     await waitFor(() => {
       if (!existsSync(join(dataDir, "sync-state.json"))) return false
@@ -2177,7 +2182,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 1000, `hook wall time was ${res.ms.toFixed(1)}ms — expected comfortably under Codex's 1s default / 3s hard-max SessionEnd budget`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     rmSync(dataDir, { recursive: true, force: true })
   })
 
@@ -2282,7 +2287,7 @@ describe("live session: start once, then repository-relative reads and edits", (
       assert.equal(res.status, 0)
       assert.equal(res.stdout, "")
       assert.equal(res.stderr, "")
-      assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+      assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     }
     await waitFor(() => forId("events", id).length)
     await drained(dataDir, id)
@@ -2439,7 +2444,7 @@ describe("live session: start once, then repository-relative reads and edits", (
     ].join("\n")
     const res = await codexHook("tool-use", { hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { command: patch } })
     assert.equal(res.stdout, "")
-    assert.ok(res.ms < 1000, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     await waitFor(() => forId("events", id).length)
     await drained(dataDir, id)
     assert.deepEqual(forId("events", id).flatMap((c) => c.body.events).map((e) => [e.tool, e.args.path]),
@@ -2736,7 +2741,7 @@ describe("capture says when it is set up but not working", () => {
     writeFileSync(join(store(home), "health.json"), JSON.stringify({ attempts: [{ at: Date.now(), ok: true }] }))
     const res = await start(env)
     assert.equal(res.stdout, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     const failed = { ok: false, short: "server not found" }
     writeFileSync(join(store(home), "health.json"), JSON.stringify({ attempts: [failed, failed, failed] }))

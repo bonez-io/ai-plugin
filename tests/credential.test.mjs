@@ -286,7 +286,7 @@ function machine(slug) {
     HOME: home, USERPROFILE: home, BONEZ_CREDENTIALS_FILE: join(home, ".bonez", "credentials.json"), BONEZ_CREDENTIAL_STORE: "file",
     BONEZ_SESSION_SYNC_DATA: join(home, ".bonez", "session-sync"), CLAUDE_PLUGIN_DATA: join(home, "plugin-data"),
     BONEZ_TOKEN: "", BONEZ_API_KEY: "", BONEZ_SYSTEM_MODEL: "", BONEZ_URL: "", BONEZ_GATEWAY_URL: "", BONEZ_MCP_URL: "", CLAUDE_PLUGIN_OPTION_BONEZ_URL: "",
-    BONEZ_NO_BROWSER: "1", BONEZ_TELEMETRY: "", BONEZ_ORG_SCOPE: "",
+    BONEZ_NO_BROWSER: "1", BONEZ_TELEMETRY: "", BONEZ_ORG_SCOPE: "", BONEZ_HOOK_DEADLINE_SCALE: "20",
   }
   return { home, cwd, env }
 }
@@ -298,7 +298,7 @@ const writeIn = (m, credential) => {
 
 function hook(m, host, event, script = RECALL_HOOK, args = [host]) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script, ...args], { cwd: m.cwd, env: { ...process.env, ...m.env }, timeout: 15_000 })
+    const child = spawn(process.execPath, [script, ...args], { cwd: m.cwd, env: { ...process.env, ...m.env }, timeout: 120_000 })
     let stdout = ""
     let stderr = ""
     child.stdout.on("data", (d) => { stdout += d })

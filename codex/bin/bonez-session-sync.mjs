@@ -1310,7 +1310,8 @@ const ORG_SCOPE_TTL_MS = 10 * 60_000
 const ORG_SCOPE_STALE_MS = 24 * 3600_000
 // After a failed lookup, the next one waits this long: a server that is down must not cost every hook call a wait.
 const ORG_SCOPE_RETRY_MS = 5 * 60_000
-const ORG_SCOPE_TIMEOUT_MS = 2_500
+// BONEZ_HOOK_DEADLINE_SCALE (at least 1) stretches the hooks' deadlines for tests that run many processes at once.
+const ORG_SCOPE_TIMEOUT_MS = 2_500 * Math.max(1, Number(process.env.BONEZ_HOOK_DEADLINE_SCALE) || 1)
 const orgScopePath = () => join(dataDir(), "org-scope.json")
 
 // Which credential a cached list belongs to, without storing the credential: signing in again (or as

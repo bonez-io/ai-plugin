@@ -124,6 +124,10 @@ export function fileRefs(tool, input, cwd) {
   return [...refs]
 }
 
+// A hook's deadlines, scaled by BONEZ_HOOK_DEADLINE_SCALE (a number of at least 1; tests that run many processes at
+// once on a busy machine use it so a deadline measures the server's answer, not the machine's load).
+const scale = () => Math.max(1, Number(process.env.BONEZ_HOOK_DEADLINE_SCALE) || 1)
+
 // `filter(text)` may drop what the session was already shown, before the page is cut to its budget.
 export async function recall(host, { session, event, prompt, cwd, refs }, credentials = computerConnection, { filter } = {}) {
   try {
@@ -135,7 +139,7 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     // The host may refresh an expired OAuth credential; its SDK doesn't accept a signal
     // for credential resolution. A stalled refresh must not stall prompt admission.
     let timer
-    const conn = await Promise.race([credentials(), new Promise(resolve => { timer = setTimeout(resolve, 750) })])
+    const conn = await Promise.race([credentials(), new Promise(resolve => { timer = setTimeout(resolve, 750 * scale()) })])
       .finally(() => clearTimeout(timer))
     if (!conn) return
     // Another organization's repository: its prompt and file paths are not sent to this one.
@@ -147,7 +151,7 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     // serves it as memory_recall, which takes `session`.
     const args = (tool) => tool === "memory_recall" ? { session, ...rest } : { dedupe_key: session, ...rest }
     const result = await callTool(`${conn.origin}/mcp`, conn.token, RECALL_TOOLS, args, consumers[host], {
-      sessionLabel: session, signal: AbortSignal.timeout(event === "UserPromptSubmit" ? 4200 : 2800),
+      sessionLabel: session, signal: AbortSignal.timeout((event === "UserPromptSubmit" ? 4200 : 2800) * scale()),
     })
     if (!result || result.isError) return
     const reply = JSON.parse(result.content?.find(part => part.type === "text")?.text)
