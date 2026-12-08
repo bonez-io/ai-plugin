@@ -511,3 +511,34 @@ describe("what a session was shown", () => {
     assert.equal(out.cleared, 2)
   })
 })
+
+describe("the plugin version", () => {
+  const write = (root, file, version) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), JSON.stringify({ name: "x", version }))
+  }
+
+  test("an installed plugin's manifest is read: Claude Code, Codex, Cursor or the portable root plugin.json", async () => {
+    const { pluginVersion } = await import(pathToFileURL(SYNC).href)
+    for (const file of [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json", "plugin.json"]) {
+      const root = freshDir("version-installed")
+      write(root, file, "1.2.3")
+      assert.equal(pluginVersion(root), "1.2.3", file)
+    }
+    // A manifest wins over a package.json beside it.
+    const both = freshDir("version-both")
+    write(both, "plugin.json", "2.0.0")
+    write(both, "package.json", "9.9.9")
+    assert.equal(pluginVersion(both), "2.0.0")
+  })
+
+  test("from the repository's own bin/ it falls back to package.json, and with neither there is no version", async () => {
+    const { pluginVersion } = await import(pathToFileURL(SYNC).href)
+    const checkout = freshDir("version-checkout")
+    write(checkout, "package.json", "0.15.0")
+    assert.equal(pluginVersion(checkout), "0.15.0")
+    assert.equal(pluginVersion(freshDir("version-none")), undefined)
+    // The default is this script's own folder: here the repository, whose package.json holds the version.
+    assert.equal(pluginVersion(), JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).version)
+  })
+})

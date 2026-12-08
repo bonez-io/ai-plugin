@@ -2622,11 +2622,13 @@ function codexSignedIn(base) {
   }
 }
 
-// The version of the plugin this script ships in (any of its three manifests).
-function pluginVersion() {
-  for (const dir of [".claude-plugin", ".codex-plugin", ".cursor-plugin"]) {
-    const v = readJsonSafe(join(SELF_PATH, "..", "..", dir, "plugin.json"), null)?.version
-    if (typeof v === "string") return v
+// The version of the plugin this script ships in: an installed plugin's manifest (Claude Code, Codex, Cursor, or the
+// portable root `plugin.json`), else the repository's own `package.json`, where the one version lives when the script
+// runs from a checkout. `root` is the folder holding `bin/` (a test passes its own).
+function pluginVersion(root = join(SELF_PATH, "..", "..")) {
+  for (const file of [".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json", "plugin.json", "package.json"]) {
+    const v = readJsonSafe(join(root, file), null)?.version
+    if (typeof v === "string" && v) return v
   }
   return undefined
 }
