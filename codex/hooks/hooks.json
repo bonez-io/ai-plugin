@@ -28,18 +28,6 @@
             "timeout": 5
           }
         ]
-      },
-      {
-        "matcher": "^(startup|clear)$",
-        "hooks": [
-          {
-            "type": "mcp_tool",
-            "server": "bonez",
-            "tool": "recall_memories",
-            "timeout": 5,
-            "statusMessage": "Loading what Bonez knows"
-          }
-        ]
       }
     ],
     "SessionEnd": [

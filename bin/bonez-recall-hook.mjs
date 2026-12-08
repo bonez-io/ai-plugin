@@ -35,10 +35,9 @@ const seedCall = (repo, session) => "recall_memories with " +
   JSON.stringify({ ...(repo && { repo }), message: "<the task in one sentence>", ...(session && { session }) })
 const ownWords = "Write message yourself, as one sentence that names the task; never send empty arguments."
 
-// Claude Code and Cursor add no seed of their own (see the top), so there the agent is asked to fetch it.
-const seedStep = (call) => host === "codex"
-  ? `call ${call} once, as soon as the task is known. A Bonez seed already in context was loaded before the task existed: it holds your own memories and work in flight, and this call adds what the team learned about the task`
-  : `call ${call} once, before planning: no Bonez seed is added to this session for you`
+// No host adds a seed of its own: the hook's session-start recall is the seed (signed in), and without a sign-in
+// the agent is asked to fetch it.
+const seedStep = (call) => `call ${call} once, before planning: no Bonez seed is added to this session for you`
 const start = (call) => "When engineering work depends on project context, " + seedStep(call) + ". " + ownWords + " Match the project or ticket, then get_system_model_record its WorkItem for decisions and next steps. Follow a linked session, ticket or PR when it can verify the decision. When recall reports session_activity, use its file, action and timestamp to identify overlapping work before editing. Before changing a function, recall its exact symbol path and repo-qualified file as refs, with message for the task, unless the hook already supplied their records. Use search_system_model to resolve ambiguous names. Open a relevant saved Memory to check the constraint and source."
 const firstPrompt = (call) => "If this prompt starts engineering work that depends on project context, call " + call + " once before planning, on the signed-in Bonez server. " + ownWords
 const namedFile = "If this task requires understanding or changing the named code, before planning or editing use the signed-in Bonez recall_memories tool with refs for that file and the named symbol when known, and message for the task in one sentence. Reuse records already supplied for the same target. Open relevant saved Memory handles with get_system_model_record. In the plan, account for constraints and any session_activity on that exact file."

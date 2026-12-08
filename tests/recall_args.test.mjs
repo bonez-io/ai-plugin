@@ -117,18 +117,15 @@ describe("the seed call names the repository and the task", () => {
     assert.deepEqual(seedArgs(startOf("claude", "s-refused", repo, box)), { repo: "acme/api", message: TASK })
   })
 
-  test("Claude Code is never pointed at a seed that nothing adds; Codex keeps its own and is asked for the task call on top", () => {
+  test("no leg is pointed at a seed that nothing adds: the session-start recall is the only seed, and Codex has no mcp_tool seed", () => {
     const repo = makeRepo()
-    for (const leg of ["claude", "cursor"]) {
+    for (const leg of Object.keys(LEGS)) {
       const context = startOf(leg, "s-1", repo)
       assert.match(context, /once, before planning: no Bonez seed is added to this session for you\./)
       assert.doesNotMatch(context, /seed already in context/)
     }
-    assert.match(startOf("codex", "s-1", repo),
-      /once, as soon as the task is known\. A Bonez seed already in context was loaded before the task existed: it holds your own memories and work in flight, and this call adds what the team learned about the task\./)
-    // Codex's own seed is still the one read a hook makes, with no arguments: there is no task yet when it runs.
-    const seeds = JSON.parse(read("codex", "hooks", "hooks.json")).hooks.SessionStart.flatMap((g) => g.hooks).filter((h) => h.type === "mcp_tool")
-    assert.deepEqual(seeds.map((h) => [h.tool, "input" in h]), [["recall_memories", false]])
+    const codex = JSON.parse(read("codex", "hooks", "hooks.json")).hooks
+    assert.deepEqual(Object.values(codex).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.type === "mcp_tool"), [])
   })
 })
 

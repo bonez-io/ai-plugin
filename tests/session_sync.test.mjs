@@ -482,11 +482,11 @@ describe("OAuth credential lane", () => {
       // The user is told where to go and what happens next.
       assert.match(res.stdout, /\/activate\?user_code=WXYZ-1234/)
       assert.match(res.stdout, /installed and ENABLED/)
-      assert.match(res.stdout, /cannot read the System Model/)
+      assert.match(res.stdout, /for recall and session upload only/)
 
-      // It asked for exactly the upload-only scope, against the resource discovery named.
+      // It asked for recall and upload (the computer credential's scopes), against the resource discovery named.
       assert.equal(as.calls.device[0].client_id, "test-client")
-      assert.equal(as.calls.device[0].scope, "bonez:sessions offline_access")
+      assert.equal(as.calls.device[0].scope, "bonez:read bonez:memory bonez:sessions offline_access")
       assert.equal(as.calls.device[0].audience, `${as.url}/mcp`)
 
       // RFC 8628 §3.5: it kept polling instead of giving up on the first pending answer.
@@ -497,7 +497,7 @@ describe("OAuth credential lane", () => {
       const credential = credentialIn(dataDir)
       assert.equal(credential.token, "at-1")
       assert.equal(credential.refresh_token, "rt-1")
-      assert.deepEqual(credential.scopes, ["bonez:upload"])
+      assert.deepEqual(credential.scopes, ["bonez:read", "bonez:memory", "bonez:upload"])
       assert.equal(cfg.enabled, true)
       assert.equal(cfg.scope, "global")
       // The whole point: nothing pasted, nothing key-shaped on disk, and no token in config.json.
@@ -533,6 +533,22 @@ describe("OAuth credential lane", () => {
 
   // A self-hosted or separate Bonez server whose sign-in uses a different Auth0 tenant names
   // its own CLI client in /auth/config. The shipped id means nothing to that tenant.
+  test("login: a sign-in service that grants only some of the scopes asked for leaves the credential with those, and says what is missing", async () => {
+    const dataDir = freshDir("oauth-partial-scopes")
+    const as = await startStubOAuth({ grantedScope: "bonez:sessions offline_access" })
+    try {
+      const res = await runCli(["login", "--global"], {
+        env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: as.url, BONEZ_OAUTH_CLIENT_ID: "test-client", BONEZ_DEVICE_POLL_FLOOR_MS: "1" },
+      })
+      assert.equal(res.status, 0, res.stderr)
+      assert.deepEqual(credentialIn(dataDir).scopes, ["bonez:upload"])
+      assert.match(res.stdout, /did not grant bonez:read, bonez:memory, so recall stays off/)
+    } finally {
+      await as.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+
   test("login signs in as the client the gateway names, and stores it for the refreshes", async () => {
     const dataDir = freshDir("oauth-gateway-client")
     const as = await startStubOAuth({ cliClientId: "serverCliClient" })
@@ -2915,7 +2931,7 @@ describe("capture offer: one click turns capture on", () => {
       assert.match(msg, /^Bonez can save your coding sessions to your team's Bonez/)
       assert.ok(msg.includes(`${as.url}/activate?user_code=WXYZ-1234`), msg)
       assert.match(msg, /Never: \/bonez:capture off$/)
-      assert.equal(as.calls.device[0].scope, "bonez:sessions offline_access")
+      assert.equal(as.calls.device[0].scope, "bonez:read bonez:memory bonez:sessions offline_access")
       // The same day: nothing more.
       assert.equal((await start("claude", env)).stdout, "")
       // The person approves (the stub approves after two polls); the worker saves a global config.

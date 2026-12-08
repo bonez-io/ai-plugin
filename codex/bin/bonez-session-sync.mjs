@@ -112,7 +112,8 @@ const CLAUDE_BACKFILL_BATCH = 25
 // The public OAuth client this plugin authenticates as (see the credential section below).
 // PUBLIC by design and safe to ship in a distributed CLI: it is an identifier, not a secret
 // (RFC 8252 §8.5), and it grants nothing on its own — every token still requires the user's
-// own browser sign-in, and the scope it may ask for (`bonez:sessions`) is upload-only.
+// own browser sign-in, and the scopes it may ask for (`bonez:read`, `bonez:memory`, `bonez:sessions`) are recall and
+// upload only: nothing that writes.
 // Verified 2026-08-25 against Bonez's hosted MCP audiences: POST /oauth/device/code
 // returns a device_code + user_code rather than "unknown client".
 // Empty would make `login` refuse with a pointer at the key lane instead of failing deep in
@@ -1068,15 +1069,16 @@ function allBackfillTargets(agents, state, since = 0, { quietMs } = {}) {
 //
 // A public client, per RFC 8252 §8.5: there is no secret, because a secret shipped inside a
 // distributed CLI is not a secret. Security comes from the user's own browser consent and
-// from the token being scoped to `bonez:sessions` — upload-only, and refused on /mcp by the
-// gateway precisely so a long-lived credential in a config file can't read the org's System Model.
+// from the token's scopes: recall (`bonez:read`, `bonez:memory`) and upload (`bonez:sessions`), nothing that writes.
+// An upload-only token is still refused on /mcp by the gateway; this one earns /mcp by carrying `bonez:read`.
 // `??`, never `||` — the same trap DEBOUNCE_MS documents above. `BONEZ_OAUTH_CLIENT_ID=""`
 // is a deliberate "this build has no client", and `||` would treat that empty string as
 // unset and fall back to the real one. That is not a style point: with `||`, anything
 // setting the variable empty to DISABLE the flow instead starts a real device flow against
 // the real Auth0 and polls it for fifteen minutes.
 const OAUTH_CLIENT_ID = process.env.BONEZ_OAUTH_CLIENT_ID ?? OAUTH_CLIENT_ID_BUILTIN
-const OAUTH_SCOPES = "bonez:sessions offline_access"
+// The computer credential's scopes (recall and upload), so a sign-in by device flow recalls like one from the setup page.
+const OAUTH_SCOPES = "bonez:read bonez:memory bonez:sessions offline_access"
 // Refresh this far before the token actually expires, so an upload that starts just under the
 // wire doesn't 401 midway through presign → PUT → complete.
 const TOKEN_SKEW_MS = 120_000
@@ -1205,8 +1207,13 @@ async function deviceLogin(gatewayUrl, { onPrompt = console.log, onCode = () => 
   throw new Error("the code expired before it was approved — run login again")
 }
 
+// What the sign-in service granted (it names `scope` only when that differs from what was asked): the bonez scopes,
+// in the credential file's names. A grant without read means recall is off for this credential, and it says so.
+const grantedScopes = (scope) => normalizeScopes(scope ?? OAUTH_SCOPES).filter((s) => s.startsWith("bonez:"))
+
 function tokensFrom(payload) {
   return {
+    scopes: grantedScopes(payload.scope),
     accessToken: payload.access_token,
     // Auth0 only returns this when the client asked for `offline_access` AND the API allows
     // it. Without one, capture would stop working silently the first time the access token
@@ -2448,7 +2455,7 @@ async function cmdOptinWorker(nonce) {
       oauth: { ...tokens, gateway: gatewayBaseUrl() },
       installedAt: new Date().toISOString(),
       via: "offer",
-    }, { scopes: [SCOPE_UPLOAD] })
+    }, { scopes: tokens.scopes })
     const { pending: _done, ...rest } = readOptin()
     writeOptin({ ...rest, enabledAt: Date.now() })
     await log("opt-in: approved in the browser — capture is on (global)")
@@ -3389,7 +3396,7 @@ function consentText(cfg) {
     "  Check status any time:          bonez-session-sync.mjs status",
     `Credential stored at: ${configPath()} (${credentialProtection()}).`,
     cfg.oauth
-      ? "Signed in with OAuth, scoped to session upload only — this credential cannot read the System Model."
+      ? "Signed in with OAuth, for recall and session upload only: this credential cannot write memories or change anything."
       : "Using an API key. `login` swaps it for browser sign-in with no key on disk.",
   ].join("\n")
 }
@@ -3449,8 +3456,11 @@ async function cmdLogin(rest) {
     installedAt: current.installedAt ?? new Date().toISOString(),
   }
   delete cfg.apiKey
-  saveConfig(cfg, { scopes: [SCOPE_UPLOAD] })
+  saveConfig(cfg, { scopes: tokens.scopes })
   console.log(consentText(cfg))
+  // Asked for recall and upload; the sign-in service grants what the Bonez API defines for this client and person.
+  const missing = ["bonez:read", "bonez:memory", "bonez:upload"].filter((scope) => !tokens.scopes.includes(scope))
+  if (missing.length) console.log(`Note: the sign-in service did not grant ${missing.join(", ")}, so ${missing.includes("bonez:upload") ? "sessions cannot upload" : "recall stays off"} with this sign-in.`)
 }
 
 function cmdLogout() {

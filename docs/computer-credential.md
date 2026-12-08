@@ -41,6 +41,12 @@ Settings → Bonez Plugin, or remove it here with `node bin/bonez-session-sync.m
 
 `BONEZ_TOKEN` or `BONEZ_API_KEY` in a tool's environment still override it, for machines with no browser.
 
+## Signing in by device flow
+
+`node bin/bonez-session-sync.mjs login` signs in with the browser's device flow and asks for the same scopes the setup
+page issues: `bonez:read bonez:memory bonez:sessions offline_access`. What the sign-in service grants is what the
+credential holds: if it leaves a scope out, `login` says which, and `status` shows recall as off.
+
 ## What the hooks send
 
 A hook sends your organization's Bonez server (never anywhere else) the repository's name at the start of a session,

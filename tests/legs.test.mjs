@@ -536,11 +536,6 @@ describe("standalone capture and memory hooks", () => {
         assert.ok(hooks.SessionStart.every(group => group.hooks.every(hook => hook.type !== "mcp_tool")),
           "Opening an idle host must not perform a System Model read")
       }
-      if (leg === "codex") {
-        // Codex's one System Model read is the seed. Codex runs SessionStart hooks when the first turn starts
-        // (codex-rs/core/src/session/turn.rs, run_pending_session_start_hooks), so an idle host reads nothing.
-        assert.deepEqual(hooks.SessionStart.flatMap(group => group.hooks.filter(hook => hook.type === "mcp_tool").map(hook => hook.tool)), ["recall_memories"])
-      }
       if (leg === "claude") {
         const scratch = mkdtempSync(join(tmpdir(), "bonez-file-hook-"))
         try {
@@ -590,22 +585,14 @@ describe("the session seed, over each harness's own sign-in", () => {
   })
 
   // Codex: UserPromptSubmit ignores matchers and mcp_tool hooks run synchronously (developers.openai.com/codex/hooks,
-  // "Matcher patterns" and "MCP tool hooks"), so a prompt hook would block every prompt. SessionStart runs when the
-  // first turn starts (codex-rs/core/src/session/turn.rs) and waits for the MCP server (core/src/hook_mcp_executor.rs,
-  // McpToolStartup::Wait): once per session, on Codex's own sign-in. Its plain-text answer is model context
-  // (hooks/src/events/session_start.rs).
-  test("Codex keeps the host seed and runs a bounded command for subsequent prompt context", () => {
+  // "Matcher patterns" and "MCP tool hooks"), so a prompt hook would block every prompt. The recall hook's own
+  // session-start recall, on the computer credential, is the seed: Codex's own sign-in is not used for one.
+  test("Codex has no mcp_tool seed; a bounded command hook gives the session-start and prompt context", () => {
     const hooks = JSON.parse(read("codex", "hooks/hooks.json")).hooks
     assert.match(hooks.UserPromptSubmit[0].hooks[0].commandWindows, /bonez-recall-hook\.mjs.*codex/)
-    const seeds = Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((g) =>
-      g.hooks.filter((h) => h.type === "mcp_tool").map((h) => ({ event, matcher: g.matcher, ...h }))))
-    assert.deepEqual(seeds, [{ event: "SessionStart", matcher: "^(startup|clear)$", type: "mcp_tool", server: "bonez",
-      tool: "recall_memories", timeout: 5, statusMessage: "Loading what Bonez knows" }])
-    assert.ok(JSON.parse(read("codex", ".mcp.json")).mcpServers.bonez, "the hook names the plugin's own server")
-    const matcher = new RegExp(seeds[0].matcher)
-    for (const source of ["startup", "clear"]) assert.match(source, matcher)
-    for (const source of ["resume", "compact", "fork"]) assert.doesNotMatch(source, matcher)
-    // The command SessionStart hooks keep their place: the Windows checks read SessionStart[0].
+    assert.deepEqual(Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.type === "mcp_tool"), [])
+    assert.ok(JSON.parse(read("codex", ".mcp.json")).mcpServers.bonez)
+    assert.ok(hooks.SessionStart.flatMap((g) => g.hooks).some((h) => /bonez-recall-hook\.mjs.*codex/.test(h.command)))
     assert.ok(hooks.SessionStart[0].hooks.every((h) => h.type === "command"))
   })
 
