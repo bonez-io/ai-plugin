@@ -129,6 +129,32 @@ describe("what each build holds", () => {
     for (const plugin of DIRECTORY) assert.ok(!filesIn(plugin).some((f) => /(^|\/)(bonez-)?setup\.md$/.test(f)), plugin)
   })
 
+  // ${CLAUDE_PLUGIN_ROOT} is Claude Code's own variable: Codex and Cursor expand none, so a command that names it
+  // (setup.md's bonez-session-sync.mjs fallback among them) must read as a real path there too. Generic over
+  // whatever commands/ currently holds, so it keeps pinning this once setup.md lands.
+  test("a command naming ${CLAUDE_PLUGIN_ROOT} resolves on Codex and Cursor too, as a plugin-folder note", () => {
+    let checked = 0
+    for (const file of readdirSync(join(REPO, "commands")).filter((f) => f.endsWith(".md"))) {
+      if (!read("commands", file).includes("${CLAUDE_PLUGIN_ROOT}")) continue
+      assert.match(read("plugins/claude", "commands", file), /\$\{CLAUDE_PLUGIN_ROOT\}/, `claude/commands/${file} should keep the variable`)
+      const codexFile = join("plugins/codex/prompts", file)
+      if (existsSync(join(REPO, codexFile))) {
+        const text = read(codexFile)
+        assert.doesNotMatch(text, /\$\{CLAUDE_PLUGIN_ROOT\}/, codexFile)
+        assert.match(text, /<plugin folder>` is the installed Bonez plugin under `~\/\.codex\/plugins\/cache\/bonez\/bonez\/`/, codexFile)
+        checked++
+      }
+      const cursorFile = join("plugins/cursor/commands", `bonez-${file}`)
+      if (existsSync(join(REPO, cursorFile))) {
+        const text = read(cursorFile)
+        assert.doesNotMatch(text, /\$\{CLAUDE_PLUGIN_ROOT\}/, cursorFile)
+        assert.match(text, /<plugin folder>` is the installed Bonez plugin under `~\/\.cursor\/plugins\/`/, cursorFile)
+        checked++
+      }
+    }
+    assert.ok(checked > 0, "no command in commands/ names ${CLAUDE_PLUGIN_ROOT}, so this test checked nothing")
+  })
+
   test("every build carries the same skills, byte for byte (the only text difference is where the plugin folder is named)", () => {
     for (const plugin of ["claude", "codex", "cursor"]) {
       const names = readdirSync(join(REPO, "plugins", plugin, "skills")).sort()
