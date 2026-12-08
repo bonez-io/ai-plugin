@@ -32,7 +32,7 @@ fail=0
 #   $1: case name
 #   $2: stdin payload
 #   $3: expected mode — "silent" or "prompt"
-#   $4: when "prompt", the tool expected in the response (memory_save or rules_write)
+#   $4: when "prompt", the tool expected in the response (save_memory or close_memory)
 #   $5+: optional `KEY=VALUE` env overrides for this run (use these to unset
 #        CLAUDE_PLUGIN_ROOT by not passing it — the base env is empty)
 run_case() {
@@ -62,10 +62,10 @@ run_case() {
     fi
 }
 
-# memory_save and rules_write prompt on any input; rules_read and the other
+# save_memory and close_memory prompt on any input; get_system_model_record and the other
 # reads pass.
 
-for t in memory_save rules_write; do
+for t in save_memory close_memory; do
     run_case "$t prompts" \
         "{\"tool_name\":\"mcp__plugin_bonez_bonez__$t\",\"tool_input\":{\"content\":\"deploys run from infra/\"}}" \
         prompt "$t"
@@ -83,7 +83,7 @@ for t in memory_save rules_write; do
         silent
 done
 
-for t in rules_read memory_recall system_model_search system_model_query system_model_fetch system_model_schema system_model_history vendor_search vendor_info vendor_read vendor_status; do
+for t in get_system_model_record memory_recall system_model_search system_model_query system_model_fetch system_model_schema system_model_history vendor_search vendor_info vendor_read vendor_status; do
     run_case "$t is silent" \
         "{\"tool_name\":\"mcp__plugin_bonez_bonez__$t\",\"tool_input\":{\"op\":\"save\"}}" \
         silent
@@ -104,14 +104,14 @@ run_case "old memory with op save is silent" \
 # The Claude hooks.json matcher is the first filter: it must select the two
 # write tools and leave everything else to the normal flow.
 matcher="$(sed -n 's/.*"matcher": "\(__[^"]*\)".*/\1/p' "$HERE/../hooks/hooks.json" | head -1)"
-for t in memory_save rules_write; do
+for t in save_memory close_memory; do
     if [[ "mcp__plugin_bonez_bonez__$t" =~ $matcher ]]; then
         pass=$((pass + 1)); printf "  ok   hooks.json matcher selects %s\n" "$t"
     else
         fail=$((fail + 1)); printf "  FAIL hooks.json matcher (%s) misses %s\n" "$matcher" "$t"
     fi
 done
-for t in rules_read memory_recall system_model_fetch graph_write rules memory; do
+for t in get_system_model_record memory_recall system_model_fetch graph_write rules memory; do
     if [[ "mcp__plugin_bonez_bonez__$t" =~ $matcher ]]; then
         fail=$((fail + 1)); printf "  FAIL hooks.json matcher selects %s\n" "$t"
     else
@@ -188,13 +188,13 @@ run_case "non-bonez tool is ignored" \
 # The tool input is model-controlled. A `beforeMCPExecution` key inside it used
 # to route a Claude Code call to the Cursor answer shape, which Claude Code
 # ignores: the write ran with no prompt.
-run_case "memory_save with a nested Cursor event name still gets Claude Code's prompt" \
-    '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__memory_save","tool_input":{"about":{"hook_event_name":"beforeMCPExecution"}}}' \
-    prompt memory_save
+run_case "save_memory with a nested Cursor event name still gets Claude Code's prompt" \
+    '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__save_memory","tool_input":{"about":{"hook_event_name":"beforeMCPExecution"}}}' \
+    prompt save_memory
 
-run_case "rules_write with a nested Cursor event name still gets Claude Code's prompt" \
-    '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__rules_write","tool_input":{"x":{"hook_event_name":"beforeMCPExecution"}}}' \
-    prompt rules_write
+run_case "close_memory with a nested Cursor event name still gets Claude Code's prompt" \
+    '{"hook_event_name":"PreToolUse","tool_name":"mcp__plugin_bonez_bonez__close_memory","tool_input":{"x":{"hook_event_name":"beforeMCPExecution"}}}' \
+    prompt close_memory
 
 # --- vendor_write is deliberately NOT gated ---
 #
@@ -219,31 +219,31 @@ cursor_run_case "cursor: vendor_write is not gated" \
 
 # --- BONEZ_MCP_GATE_DISABLE turns the gate off entirely ---
 
-run_case "disable=1 silences a memory_save" \
-    '{"tool_name":"mcp__bonez__memory_save","tool_input":{}}' \
+run_case "disable=1 silences a save_memory" \
+    '{"tool_name":"mcp__bonez__save_memory","tool_input":{}}' \
     silent "" \
     BONEZ_MCP_GATE_DISABLE="1"
 
 run_case "disable=0 leaves the gate active" \
-    '{"tool_name":"mcp__bonez__memory_save","tool_input":{}}' \
-    prompt memory_save \
+    '{"tool_name":"mcp__bonez__save_memory","tool_input":{}}' \
+    prompt save_memory \
     BONEZ_MCP_GATE_DISABLE="0"
 
-run_case "disable=1 silences a rules_write too" \
-    '{"tool_name":"mcp__bonez__rules_write","tool_input":{}}' \
+run_case "disable=1 silences a close_memory too" \
+    '{"tool_name":"mcp__bonez__close_memory","tool_input":{}}' \
     silent "" \
     BONEZ_MCP_GATE_DISABLE="1"
 
 # --- harness detection: only Claude Code and Cursor get the prompt ---
 
 # Codex sets its native PLUGIN_ROOT; the gate must stand down there.
-run_case "PLUGIN_ROOT set (Codex) silences a memory_save" \
-    '{"tool_name":"mcp__bonez__memory_save","tool_input":{}}' \
+run_case "PLUGIN_ROOT set (Codex) silences a save_memory" \
+    '{"tool_name":"mcp__bonez__save_memory","tool_input":{}}' \
     silent "" \
     PLUGIN_ROOT="/tmp/codex-plugin-root"
 
 # No CLAUDE_PLUGIN_ROOT at all = not Claude Code; the gate must stand down.
-out="$(env -i PATH="$PATH" bash "$HOOK" <<<'{"tool_name":"mcp__bonez__memory_save","tool_input":{}}')"
+out="$(env -i PATH="$PATH" bash "$HOOK" <<<'{"tool_name":"mcp__bonez__save_memory","tool_input":{}}')"
 status=$?
 if [[ -z "$out" && $status -eq 0 ]]; then
     pass=$((pass + 1)); printf "  ok   no CLAUDE_PLUGIN_ROOT (non-Claude harness) is silent\n"
@@ -260,9 +260,9 @@ fi
 for _payload in \
     '' \
     'not json at all {{{' \
-    '{"tool_name":"mcp__bonez__memory_save"}' \
-    '{"tool_name":"mcp__bonez__memory_save","tool_input":{"con' \
-    '{"tool_name":"mcp__bonez__memory_save","tool_input":{}}'
+    '{"tool_name":"mcp__bonez__save_memory"}' \
+    '{"tool_name":"mcp__bonez__save_memory","tool_input":{"con' \
+    '{"tool_name":"mcp__bonez__save_memory","tool_input":{}}'
 do
     env -i PATH="$PATH" CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" bash "$HOOK" <<<"$_payload" >/dev/null 2>&1
     if (( $? != 2 )); then
@@ -274,14 +274,14 @@ done
 
 # --- Cursor: beforeMCPExecution ---
 
-cursor_run_case "cursor: memory_save prompts" \
-    "$(cursor_call memory_save)" prompt memory_save
+cursor_run_case "cursor: save_memory prompts" \
+    "$(cursor_call save_memory)" prompt save_memory
 
-cursor_run_case "cursor: rules_write prompts" \
-    "$(cursor_call rules_write)" prompt rules_write
+cursor_run_case "cursor: close_memory prompts" \
+    "$(cursor_call close_memory)" prompt close_memory
 
-cursor_run_case "cursor: rules_read is silent" \
-    "$(cursor_call rules_read)" silent
+cursor_run_case "cursor: get_system_model_record is silent" \
+    "$(cursor_call get_system_model_record)" silent
 
 cursor_run_case "cursor: old graph_write is silent" \
     "$(cursor_call graph_write)" silent
@@ -293,11 +293,11 @@ cursor_run_case "cursor: old rules with op save is silent" \
 # The server identity is the ONLY filter on this leg (Cursor's hooks.json
 # carries no matcher), so a same-named tool on someone else's server must not
 # inherit our prompt.
-cursor_run_case "cursor: another server's memory_save is ignored" \
-    "$(cursor_call memory_save othervendor)" silent
+cursor_run_case "cursor: another server's save_memory is ignored" \
+    "$(cursor_call save_memory othervendor)" silent
 
 cursor_run_case "cursor: a renamed server key containing bonez prompts" \
-    "$(cursor_call memory_save my-bonez-prod)" prompt memory_save
+    "$(cursor_call save_memory my-bonez-prod)" prompt save_memory
 
 cursor_run_case "cursor: a non-write bonez tool is ignored" \
     "$(cursor_call system_model_search)" silent
@@ -305,14 +305,14 @@ cursor_run_case "cursor: a non-write bonez tool is ignored" \
 # tool_input as a real object rather than the documented string — tolerated
 # either way.
 cursor_run_case "cursor: object-valued tool_input still prompts" \
-    '{"hook_event_name":"beforeMCPExecution","mcp_server_name":"bonez","tool_name":"rules_write","tool_input":{"name":"x"}}' \
-    prompt rules_write
+    '{"hook_event_name":"beforeMCPExecution","mcp_server_name":"bonez","tool_name":"close_memory","tool_input":{"name":"x"}}' \
+    prompt close_memory
 
 # Protocol is chosen by hook_event_name, never by luck: a Claude-shaped payload
 # reaching the Cursor helper (which sets no CLAUDE_PLUGIN_ROOT) stays silent
 # rather than being answered in the wrong shape.
 cursor_run_case "cursor: PreToolUse payload without plugin root is silent" \
-    '{"hook_event_name":"PreToolUse","tool_name":"mcp__bonez__memory_save","tool_input":{}}' \
+    '{"hook_event_name":"PreToolUse","tool_name":"mcp__bonez__save_memory","tool_input":{}}' \
     silent
 
 # Server identification is not settled across Cursor's own sources: the docs
@@ -321,22 +321,22 @@ cursor_run_case "cursor: PreToolUse payload without plugin root is silent" \
 # of them — and a write gate that never fires is worse than no gate.
 
 cursor_run_case "cursor: identified by url when mcp_server_name is absent" \
-    '{"hook_event_name":"beforeMCPExecution","tool_name":"memory_save","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}' \
-    prompt memory_save
+    '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}' \
+    prompt save_memory
 
 cursor_run_case "cursor: a different server's url is ignored" \
-    '{"hook_event_name":"beforeMCPExecution","tool_name":"memory_save","tool_input":"{}","url":"https://other.example/mcp"}' \
+    '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://other.example/mcp"}' \
     silent
 
 cursor_run_case "cursor: no identifying field at all is silent" \
-    '{"hook_event_name":"beforeMCPExecution","tool_name":"memory_save","tool_input":"{}"}' \
+    '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}"}' \
     silent
 
 # A flattened tool name identifies the server by itself, for a build that
 # namespaces the way Claude Code does.
 cursor_run_case "cursor: flattened tool name self-identifies" \
-    '{"hook_event_name":"beforeMCPExecution","tool_name":"mcp__bonez__rules_write","tool_input":"{}"}' \
-    prompt rules_write
+    '{"hook_event_name":"beforeMCPExecution","tool_name":"mcp__bonez__close_memory","tool_input":"{}"}' \
+    prompt close_memory
 
 # The plugin must be SELF-CONTAINED. Cursor resolves a plugin hook `command`
 # from the plugin root, and a marketplace install copies that directory on its
@@ -344,8 +344,8 @@ cursor_run_case "cursor: flattened tool name self-identifies" \
 # testing in-tree would pass even for a plugin that only works in-tree, and a
 # gate that fails to exec lets writes through (Cursor fails open).
 _standalone="$(mktemp -d)/bonez"
-cp -R "$HERE/../cursor" "$_standalone"
-plugin_out="$(cd "$_standalone" && env -i PATH="$PATH" ./hooks/gate-write.sh <<<'{"hook_event_name":"beforeMCPExecution","tool_name":"memory_save","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}')"
+cp -R "$HERE/../plugins/cursor" "$_standalone"
+plugin_out="$(cd "$_standalone" && env -i PATH="$PATH" ./hooks/gate-write.sh <<<'{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}')"
 rm -rf "$(dirname "$_standalone")"
 if [[ "$plugin_out" == *'"permission":"ask"'* ]]; then
     pass=$((pass + 1)); printf "  ok   cursor: gate fires from a standalone plugin copy\n"
@@ -355,10 +355,10 @@ fi
 
 # And the copy must not drift from the canonical gate, or the two protocols
 # diverge silently.
-if cmp -s "$HERE/../hooks/gate-write.sh" "$HERE/../cursor/hooks/gate-write.sh"; then
+if cmp -s "$HERE/../hooks/gate-write.sh" "$HERE/../plugins/cursor/hooks/gate-write.sh"; then
     pass=$((pass + 1)); printf "  ok   cursor: plugin gate is byte-identical to the canonical one\n"
 else
-    fail=$((fail + 1)); printf "  FAIL cursor: cursor/hooks/gate-write.sh has drifted\n"
+    fail=$((fail + 1)); printf "  FAIL cursor: plugins/cursor/hooks/gate-write.sh has drifted (run: node scripts/build-plugins.mjs)\n"
 fi
 
 # --- summary ---

@@ -1,0 +1,32 @@
+{
+  "tools": [
+    { "name": "search_system_model", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_system_model_record", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "query_system_model", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_system_model_schema", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "recall_memories", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "save_memory", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "close_memory", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "list_loops", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_loop", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_loop_run", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "create_loop", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "update_loop", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "run_loop", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "retire_loop", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "list_agents", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_agent", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "create_agent", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "update_agent", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "list_bonez_sessions", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_bonez_session", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "start_bonez_session", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "send_to_bonez_session", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "stop_bonez_session", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "list_skills", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_skill", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "save_skill", "readOnly": false, "destructive": true, "openWorld": false },
+    { "name": "list_approvals", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "decide_approval", "readOnly": false, "destructive": true, "openWorld": true }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "info": {
+    "id": "ses_fixture0000000000000000001",
+    "projectID": "global",
+    "cost": 0,
+    "tokens": { "input": 6, "output": 120, "reasoning": 37, "cache": { "read": 0, "write": 0 } },
+    "outcome": "succeeded",
+    "time": { "created": 1796725137387, "updated": 1796725144583, "idle": 1796725144607 },
+    "title": "Reading a.txt contents",
+    "location": { "directory": "{{DIRECTORY}}" }
+  },
+  "messages": [
+    { "id": "msg_1", "time": { "created": 1796725140828 }, "text": "Read a.txt and tell me what it says. password={{FAKE_PASSWORD}}", "files": [], "type": "user" },
+    {
+      "id": "msg_2",
+      "time": { "created": 1796725140870, "completed": 1796725142674 },
+      "type": "assistant",
+      "agent": "build",
+      "content": [
+        { "type": "reasoning", "text": "reasoning-only" },
+        { "type": "tool", "id": "toolu_1", "name": "read", "executed": true, "state": { "status": "completed", "input": { "path": "a.txt" }, "content": "tool-only" } }
+      ],
+      "finish": "tool-calls"
+    },
+    { "id": "msg_3", "metadata": { "notice": "instructions" }, "time": { "created": 1796725142838 }, "type": "system", "text": "system-only" },
+    {
+      "id": "msg_4",
+      "time": { "created": 1796725143000, "completed": 1796725144000 },
+      "type": "assistant",
+      "agent": "build",
+      "content": [{ "type": "text", "text": "a.txt says: hello." }],
+      "finish": "stop"
+    }
+  ]
+}

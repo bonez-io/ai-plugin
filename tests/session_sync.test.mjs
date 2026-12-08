@@ -64,10 +64,16 @@ for (const name of readdirSync(join(HERE, "fixtures")).filter((n) => n.endsWith(
 // on this machine, copying a real store to the canonical path and then overwriting its config
 // with the test key. Pinning HOME here makes the whole class impossible.
 const SANDBOX_HOME = mkdtempSync(join(tmpdir(), "bonez-session-sync-home-"))
+// This process's own calls (the in-process tests) must not find a developer's real credential either.
+process.env.BONEZ_CREDENTIALS_FILE = join(SANDBOX_HOME, "in-process-credentials.json")
+
+const NO_NETWORK = join(dirname(fileURLToPath(import.meta.url)), "lib", "no-network-preload.cjs")
 
 function runCli(args, { env = {}, input = "" } = {}) {
   return new Promise((resolve, reject) => {
     const t0 = performance.now()
+    // A `hook` run reports whether it tried to use the network itself (see tests/lib/no-network-preload.cjs).
+    const netLog = args[0] === "hook" ? join(SANDBOX_HOME, `net-${process.pid}-${Math.random().toString(36).slice(2)}.log`) : undefined
     const child = spawn(process.execPath, [SCRIPT, ...args], {
       cwd: REPO_ROOT,
       // The catch-up's quiet period would hold back the transcripts these tests just wrote. The
@@ -75,7 +81,11 @@ function runCli(args, { env = {}, input = "" } = {}) {
       // The capture offer would start a real device flow from any test that starts a
       // session with nothing set up; only its own tests turn it back on.
       // A developer's own CODEX_HOME would point the Codex leg at their real rollouts.
-      env: { ...process.env, HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME, CODEX_HOME: "", BONEZ_SESSION_SYNC_QUIET_MS: "0", BONEZ_CAPTURE_OFFER: "0", ...env },
+      // The computer credential is one file per computer: a test that names its own data folder gets its own credential
+      // next to it, so no sign-in written by an earlier test is found by a later one.
+      env: { ...process.env, HOME: SANDBOX_HOME, USERPROFILE: SANDBOX_HOME, CODEX_HOME: "", BONEZ_SESSION_SYNC_QUIET_MS: "0", BONEZ_CAPTURE_OFFER: "0", BONEZ_CREDENTIALS_FILE: "",
+        ...(netLog && { BONEZ_TEST_NET_LOG: netLog, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${JSON.stringify(NO_NETWORK)}`.trim() }),
+        ...((env.BONEZ_SESSION_SYNC_DATA || env.CLAUDE_PLUGIN_DATA) && { BONEZ_CREDENTIALS_FILE: join(env.BONEZ_SESSION_SYNC_DATA || env.CLAUDE_PLUGIN_DATA, "credentials.json") }), ...env },
     })
     let stdout = ""
     let stderr = ""
@@ -87,7 +97,7 @@ function runCli(args, { env = {}, input = "" } = {}) {
     })
     child.on("error", reject)
     child.on("close", (status, signal) => {
-      resolve({ status, signal, stdout, stderr, ms: performance.now() - t0 })
+      resolve({ status, signal, stdout, stderr, ms: performance.now() - t0, hookNetwork: netLog ? (existsSync(netLog) ? readFileSync(netLog, "utf8") : "") : undefined })
     })
     child.stdin.end(input)
   })
@@ -99,6 +109,17 @@ async function install(dataDir, extraArgs = ["--global"], server = gateway.url) 
   const res = await runCli(["install", TEST_KEY, ...extraArgs], { env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: server } })
   assert.equal(res.status, 0, `install failed: ${res.stderr}`)
   return res
+}
+
+// The computer credential a run left in `dir` (BONEZ_CREDENTIALS_FILE sits in the data folder), or in a home's .bonez.
+const credentialIn = (dir) => {
+  for (const file of [join(dir, "credentials.json"), join(dir, ".bonez", "credentials.json")]) {
+    try {
+      return JSON.parse(readFileSync(file, "utf8"))
+    } catch {
+      /* not here */
+    }
+  }
 }
 
 function ndjsonLinesFromGzip(buf) {
@@ -355,6 +376,7 @@ describe("OAuth credential lane", () => {
     const as = await startStubOAuth({ rotateRefreshToken: "rt-2" })
     const savedDataDir = process.env.CLAUDE_PLUGIN_DATA
     process.env.CLAUDE_PLUGIN_DATA = dataDir
+    process.env.BONEZ_CREDENTIALS_FILE = join(dataDir, "credentials.json")
     try {
       // Inside TOKEN_SKEW_MS of expiry, so it must refresh rather than hand back a token that
       // would expire mid-upload.
@@ -371,14 +393,19 @@ describe("OAuth credential lane", () => {
       assert.equal(as.calls.token[0].client_id, "serverCliClient")
 
       const written = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))
-      assert.equal(written.oauth.accessToken, "at-refreshed-1")
+      const credential = credentialIn(dataDir)
+      assert.equal(credential.token, "at-refreshed-1")
       // Auth0 rotated the refresh token; the rotated one must be what we keep.
-      assert.equal(written.oauth.refreshToken, "rt-2")
+      assert.equal(credential.refresh_token, "rt-2")
       // Fields the refresh has no business touching survive it.
-      assert.equal(written.oauth.clientId, "serverCliClient")
+      assert.equal(credential.client_id, "serverCliClient")
+      assert.equal(credential.session_saving, true)
       assert.equal(written.enabled, true)
       assert.equal(written.scope, "global")
+      // The tokens live in the computer credential only.
+      assert.equal(written.oauth, undefined)
     } finally {
+      delete process.env.BONEZ_CREDENTIALS_FILE
       if (savedDataDir === undefined) delete process.env.CLAUDE_PLUGIN_DATA
       else process.env.CLAUDE_PLUGIN_DATA = savedDataDir
       await as.close()
@@ -392,17 +419,19 @@ describe("OAuth credential lane", () => {
     const as = await startStubOAuth({ rotateRefreshToken: null })
     const savedDataDir = process.env.CLAUDE_PLUGIN_DATA
     process.env.CLAUDE_PLUGIN_DATA = dataDir
+    process.env.BONEZ_CREDENTIALS_FILE = join(dataDir, "credentials.json")
     try {
       const cfg = { oauth: { accessToken: "at-stale", refreshToken: "rt-keep", expiresAt: Date.now() - 1 } }
       writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg))
       await mod.resolveBearer(cfg, as.url)
-      const written = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))
+      const written = credentialIn(dataDir)
       // Storing null here would lock the user out of every future refresh silently.
-      assert.equal(written.oauth.refreshToken, "rt-keep")
+      assert.equal(written.refresh_token, "rt-keep")
       // A sign-in from before the client was stored was made as this build's client, and refreshes as it.
       assert.equal(as.calls.token[0].client_id, process.env.BONEZ_OAUTH_CLIENT_ID ?? SHIPPED_CLIENT_ID)
-      assert.equal(written.oauth.clientId, undefined)
+      assert.equal(written.client_id, undefined)
     } finally {
+      delete process.env.BONEZ_CREDENTIALS_FILE
       if (savedDataDir === undefined) delete process.env.CLAUDE_PLUGIN_DATA
       else process.env.CLAUDE_PLUGIN_DATA = savedDataDir
       await as.close()
@@ -458,11 +487,11 @@ describe("OAuth credential lane", () => {
       // The user is told where to go and what happens next.
       assert.match(res.stdout, /\/activate\?user_code=WXYZ-1234/)
       assert.match(res.stdout, /installed and ENABLED/)
-      assert.match(res.stdout, /cannot read the System Model/)
+      assert.match(res.stdout, /for recall and session upload only/)
 
-      // It asked for exactly the upload-only scope, against the resource discovery named.
+      // It asked for recall and upload (the computer credential's scopes), against the resource discovery named.
       assert.equal(as.calls.device[0].client_id, "test-client")
-      assert.equal(as.calls.device[0].scope, "bonez:sessions offline_access")
+      assert.equal(as.calls.device[0].scope, "bonez:read bonez:memory bonez:sessions offline_access")
       assert.equal(as.calls.device[0].audience, `${as.url}/mcp`)
 
       // RFC 8628 §3.5: it kept polling instead of giving up on the first pending answer.
@@ -470,14 +499,18 @@ describe("OAuth credential lane", () => {
       assert.equal(as.calls.token[0].grant_type, "urn:ietf:params:oauth:grant-type:device_code")
 
       const cfg = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))
-      assert.equal(cfg.oauth.accessToken, "at-1")
-      assert.equal(cfg.oauth.refreshToken, "rt-1")
+      const credential = credentialIn(dataDir)
+      assert.equal(credential.token, "at-1")
+      assert.equal(credential.refresh_token, "rt-1")
+      assert.deepEqual(credential.scopes, ["bonez:read", "bonez:memory", "bonez:sessions"])
       assert.equal(cfg.enabled, true)
       assert.equal(cfg.scope, "global")
-      // The whole point: nothing pasted, nothing key-shaped on disk.
+      // The whole point: nothing pasted, nothing key-shaped on disk, and no token in config.json.
       assert.equal(cfg.apiKey, undefined)
-      assert.doesNotMatch(readFileSync(join(dataDir, "config.json"), "utf8"), /bnz_/)
-      assert.equal((statSync(join(dataDir, "config.json")).mode & 0o777).toString(8), "600")
+      assert.equal(cfg.oauth, undefined)
+      assert.doesNotMatch(readFileSync(join(dataDir, "config.json"), "utf8"), /bnz_|at-1|rt-1/)
+      assert.doesNotMatch(readFileSync(join(dataDir, "credentials.json"), "utf8"), /bnz_/)
+      assert.equal((statSync(join(dataDir, "credentials.json")).mode & 0o777).toString(8), "600")
     } finally {
       await as.close()
       rmSync(dataDir, { recursive: true, force: true })
@@ -505,6 +538,22 @@ describe("OAuth credential lane", () => {
 
   // A self-hosted or separate Bonez server whose sign-in uses a different Auth0 tenant names
   // its own CLI client in /auth/config. The shipped id means nothing to that tenant.
+  test("login: a sign-in service that grants only some of the scopes asked for leaves the credential with those, and says what is missing", async () => {
+    const dataDir = freshDir("oauth-partial-scopes")
+    const as = await startStubOAuth({ grantedScope: "bonez:sessions offline_access" })
+    try {
+      const res = await runCli(["login", "--global"], {
+        env: { CLAUDE_PLUGIN_DATA: dataDir, BONEZ_GATEWAY_URL: as.url, BONEZ_OAUTH_CLIENT_ID: "test-client", BONEZ_DEVICE_POLL_FLOOR_MS: "1" },
+      })
+      assert.equal(res.status, 0, res.stderr)
+      assert.deepEqual(credentialIn(dataDir).scopes, ["bonez:sessions"])
+      assert.match(res.stdout, /did not grant bonez:read, bonez:memory, so recall stays off/)
+    } finally {
+      await as.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    }
+  })
+
   test("login signs in as the client the gateway names, and stores it for the refreshes", async () => {
     const dataDir = freshDir("oauth-gateway-client")
     const as = await startStubOAuth({ cliClientId: "serverCliClient" })
@@ -517,8 +566,7 @@ describe("OAuth credential lane", () => {
       assert.equal(as.calls.authConfig, 1)
       assert.equal(as.calls.device[0].client_id, "serverCliClient")
       assert.ok(as.calls.token.every((t) => t.client_id === "serverCliClient"))
-      const cfg = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))
-      assert.equal(cfg.oauth.clientId, "serverCliClient")
+      assert.equal(credentialIn(dataDir).client_id, "serverCliClient")
     } finally {
       await as.close()
       rmSync(dataDir, { recursive: true, force: true })
@@ -1054,7 +1102,7 @@ describe("Cursor `stop`: concurrent conversations each capture themselves", () =
     // anything printed here would be injected into the conversation.
     assert.equal(res.stdout, "", "a stop hook that prints would inject text into the chat")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     await waitFor(() => {
       if (!existsSync(join(dataDir, "sync-state.json"))) return false
       try {
@@ -1678,7 +1726,9 @@ describe("a workspace's own Bonez server: connect, live capture and backfill go 
     const home = await connectToByoc()
     assert.equal(byoc.calls.pairings.length, 1)
     const cfg = JSON.parse(readFileSync(join(store(home), "config.json"), "utf8"))
-    assert.equal(cfg.apiKey, "bnz_byoc_key_1")
+    assert.equal(credentialIn(home).token, "bnz_byoc_key_1")
+    assert.equal(credentialIn(home).server, byoc.url)
+    assert.equal(cfg.apiKey, undefined)
     assert.equal(cfg.gateway, byoc.url)
     assert.equal(JSON.parse(readFileSync(join(store(home), "server.json"), "utf8")).gateway, byoc.url)
     // Backfill: both sessions, each presign → PUT → complete on the workspace's server, with its key.
@@ -2065,7 +2115,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms — expected comfortably under Claude Code's 1.5s SessionEnd budget`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     // The local dedup key is the parsed conversation's own sessionId — for Claude that's the
     // transcript FILE's basename (here, the fixture's "claude-transcript"), which happens to
@@ -2104,7 +2154,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     await waitFor(() => {
       if (!existsSync(join(dataDir, "sync-state.json"))) return false
@@ -2132,7 +2182,7 @@ describe("hook — wall time and invisibility", () => {
     assert.equal(res.status, 0)
     assert.equal(res.stdout, "")
     assert.equal(res.stderr, "")
-    assert.ok(res.ms < 1000, `hook wall time was ${res.ms.toFixed(1)}ms — expected comfortably under Codex's 1s default / 3s hard-max SessionEnd budget`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     rmSync(dataDir, { recursive: true, force: true })
   })
 
@@ -2237,7 +2287,7 @@ describe("live session: start once, then repository-relative reads and edits", (
       assert.equal(res.status, 0)
       assert.equal(res.stdout, "")
       assert.equal(res.stderr, "")
-      assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+      assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     }
     await waitFor(() => forId("events", id).length)
     await drained(dataDir, id)
@@ -2346,7 +2396,7 @@ describe("live session: start once, then repository-relative reads and edits", (
       ["cursor", { hook_event_name: "postToolUse", conversation_id: "live-recall-1", workspace_roots: [repo], tool_name: "Edit", tool_input: { file_path: join(repo, "src", "a.py") } }],
     ]
     const before = cases.map(([host, payload]) => recall(dataDir, host, payload))
-    for (const text of before) assert.doesNotMatch(text, /live-recall-1|"session"/)
+    for (const text of before) assert.doesNotMatch(text, /live-recall-1|"dedupe_key"/)
     gateway.answers.start = 403
     try {
       await hook(dataDir, "claude", "session-start", cases[0][1])
@@ -2359,10 +2409,10 @@ describe("live session: start once, then repository-relative reads and edits", (
     rmSync(join(dataDir, "presence"), { recursive: true, force: true })
     await hook(dataDir, "claude", "session-start", { ...cases[0][1], source: "resume" })
     await waitFor(() => existsSync(join(dataDir, "presence", "live-recall-1.json")))
-    const note = ' This session\'s id is "live-recall-1". Pass "session": "live-recall-1" to every memory_recall call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.'
+    const note = ' This session\'s id is "live-recall-1". Pass "dedupe_key": "live-recall-1" to every recall_memories call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.'
     // The seed call the session start asks for carries the id too; file guidance names no call, so it only gains the note.
-    const named = (t) => t.replace('"message":"<the task in one sentence>"}', '"message":"<the task in one sentence>","session":"live-recall-1"}')
-    assert.match(named(before[0]), /"repo":"acme\/api","message":"<the task in one sentence>","session":"live-recall-1"\} once/)
+    const named = (t) => t.replace('"message":"<the task in one sentence>"}', '"message":"<the task in one sentence>","dedupe_key":"live-recall-1"}')
+    assert.match(named(before[0]), /"repo":"acme\/api","message":"<the task in one sentence>","dedupe_key":"live-recall-1"\} once/)
     assert.deepEqual(cases.map(([host, payload]) => recall(dataDir, host, payload)), before.map((t) => named(t) + note))
     // A Codex session is known by its rollout stem; a payload with no rollout names no session.
     const codex = { hook_event_name: "SessionStart", session_id: "live-recall-1", cwd: repo }
@@ -2394,7 +2444,7 @@ describe("live session: start once, then repository-relative reads and edits", (
     ].join("\n")
     const res = await codexHook("tool-use", { hook_event_name: "PostToolUse", tool_name: "apply_patch", tool_input: { command: patch } })
     assert.equal(res.stdout, "")
-    assert.ok(res.ms < 1000, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
     await waitFor(() => forId("events", id).length)
     await drained(dataDir, id)
     assert.deepEqual(forId("events", id).flatMap((c) => c.body.events).map((e) => [e.tool, e.args.path]),
@@ -2407,7 +2457,7 @@ describe("live session: start once, then repository-relative reads and edits", (
     })
     const context = JSON.parse(out.stdout).hookSpecificOutput.additionalContext
     assert.match(context, /File ref \(data\): "acme\/api\/src\/a\.py"/)
-    assert.ok(context.includes(`Pass "session": "${id}" to every memory_recall call.`), context)
+    assert.ok(context.includes(`Pass "dedupe_key": "${id}" to every recall_memories call.`), context)
 
     // The end uploads under that same id, forgets the presence, and sync-state keys it by the UUID.
     const puts = gateway.calls.put.length
@@ -2691,7 +2741,7 @@ describe("capture says when it is set up but not working", () => {
     writeFileSync(join(store(home), "health.json"), JSON.stringify({ attempts: [{ at: Date.now(), ok: true }] }))
     const res = await start(env)
     assert.equal(res.stdout, "")
-    assert.ok(res.ms < 500, `hook wall time was ${res.ms.toFixed(1)}ms`)
+    assert.equal(res.hookNetwork, "", "the hook did only local work: it made no network call of its own")
 
     const failed = { ok: false, short: "server not found" }
     writeFileSync(join(store(home), "health.json"), JSON.stringify({ attempts: [failed, failed, failed] }))
@@ -2788,9 +2838,9 @@ describe("an expired sign-in is refreshed once, and the new token is used from t
       const refreshes = as.calls.token.filter((t) => t.grant_type === "refresh_token")
       assert.deepEqual(refreshes.map((t) => t.refresh_token), ["rt-1"], "one refresh, and no refresh token presented twice")
       assert.deepEqual(presignsSince(before).map((c) => c.headers.authorization), Array(3).fill("Bearer at-refreshed-1"))
-      const stored = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8")).oauth
-      assert.equal(stored.accessToken, "at-refreshed-1")
-      assert.equal(stored.refreshToken, "rt-2")
+      const stored = credentialIn(dataDir)
+      assert.equal(stored.token, "at-refreshed-1")
+      assert.equal(stored.refresh_token, "rt-2")
     } finally {
       gateway.answers.authServer = null
       await as.close()
@@ -2886,7 +2936,7 @@ describe("capture offer: one click turns capture on", () => {
       assert.match(msg, /^Bonez can save your coding sessions to your team's Bonez/)
       assert.ok(msg.includes(`${as.url}/activate?user_code=WXYZ-1234`), msg)
       assert.match(msg, /Never: \/bonez:capture off$/)
-      assert.equal(as.calls.device[0].scope, "bonez:sessions offline_access")
+      assert.equal(as.calls.device[0].scope, "bonez:read bonez:memory bonez:sessions offline_access")
       // The same day: nothing more.
       assert.equal((await start("claude", env)).stdout, "")
       // The person approves (the stub approves after two polls); the worker saves a global config.
@@ -2895,7 +2945,8 @@ describe("capture offer: one click turns capture on", () => {
       assert.equal(cfg.enabled, true)
       assert.equal(cfg.scope, "global")
       assert.equal(cfg.via, "offer")
-      assert.equal(cfg.oauth.refreshToken, "rt-1")
+      assert.equal(credentialIn(home).refresh_token, "rt-1")
+      assert.equal(cfg.oauth, undefined)
       assert.equal(cfg.apiKey, undefined)
       assert.equal((statSync(join(store(home), "config.json")).mode & 0o777).toString(8), "600")
       const on = await start("claude", env)
@@ -3137,7 +3188,10 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.deepEqual(created.tools, [{ id: "claude-code", installed: true }, { id: "codex", installed: true }])
     assert.equal(created.recent_sessions, 2)
     assert.equal(typeof created.host, "string")
-    assert.equal(created.plugin_version, JSON.parse(readFileSync(join(REPO_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version)
+    // pluginVersion() falls back to package.json when no plugin manifest sits two folders above its own
+    // script (tests/credential.test.mjs: "the plugin version"); this test runs the SOURCE script
+    // (SCRIPT, at the repo's own bin/), so that fallback is what reports here.
+    assert.equal(created.plugin_version, JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version)
     assert.deepEqual(gw.calls.pairingResult[0], { code: "K7QM-4XPA", secret: "s3cret-poll-token" })
     assert.equal(gw.calls.pairingResult.length, 3)
     // No terminal: plain lines, no escape code, no spinner.
@@ -3166,7 +3220,8 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(cfg.enabled, true)
     assert.equal(cfg.scope, "global")
     assert.deepEqual(cfg.repos, [])
-    assert.equal(cfg.apiKey, "bnz_connect_key_1")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_1")
+    assert.equal(cfg.apiKey, undefined)
     assert.equal(cfg.via, "connect")
     // The key is only good on the gateway it was paired with, so the config names it: a Codex or Cursor hook
     // has no plugin option saying which server, and must not send it to the default.
@@ -3241,13 +3296,52 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(gw.calls.presign.length, 0)
   })
 
+  test("answer off, with the key the server now gives: this computer recalls, nothing is saved or sent", async () => {
+    reset({ steps: ["claimed", "answered"], sessions: { on: false, backfill: false, key: "bnz_connect_key_off", org: "org_acme", scopes: ["bonez:read", "bonez:memory"] } })
+    const { home, env } = connectEnv()
+    history(home)
+    const res = await runCli(["connect", "--no-open"], { env })
+    assert.equal(res.status, 0, res.stderr)
+    assert.match(res.stdout, /– Session saving stays off/)
+    assert.doesNotMatch(res.stdout, /Session saving is on/)
+    assert.match(readFileSync(join(store(home), "sync.log"), "utf8"), /connect: Session saving stays off; Bonez is connected for recall/)
+    const credential = credentialIn(home)
+    assert.equal(credential.token, "bnz_connect_key_off")
+    assert.equal(credential.org, "org_acme")
+    assert.deepEqual(credential.scopes, ["bonez:read", "bonez:memory"])
+    assert.equal(credential.session_saving, false)
+    assert.equal(credential.server, gw.url)
+    assert.equal(readStore(home, "config.json").apiKey, undefined)
+    assert.equal(gw.calls.presign.length, 0)
+    // A later session start does not offer capture again, and nothing uploads.
+    const start = await runCli(["hook", "claude", "session-start"], { env: { ...env, BONEZ_CAPTURE_OFFER: "" }, input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "off-1", cwd: home }) })
+    assert.equal(start.stdout, "")
+    const st = await runCli(["status"], { env })
+    assert.match(st.stdout, /capture: disabled/)
+    assert.match(st.stdout, /recall: {3}on/)
+    assert.match(st.stdout, /saving: {3}off/)
+  })
+
+  test("answer on: the credential holds recall and upload, and the organization the page named", async () => {
+    reset({ steps: ["answered"], sessions: { on: true, backfill: false, key: "bnz_connect_key_all", org: "org_acme", scopes: ["bonez:read", "bonez:memory", "bonez:sessions"] } })
+    const { home, env } = connectEnv()
+    history(home)
+    const res = await runCli(["connect"], { env })
+    assert.equal(res.status, 0, res.stderr)
+    const credential = credentialIn(home)
+    assert.deepEqual([credential.token, credential.org, credential.scopes, credential.session_saving], ["bnz_connect_key_all", "org_acme", ["bonez:read", "bonez:memory", "bonez:sessions"], true])
+    assert.equal((statSync(join(home, ".bonez", "credentials.json")).mode & 0o777).toString(8), "600")
+    const st = await runCli(["status"], { env })
+    assert.match(st.stdout, /saving: {3}on/)
+  })
+
   test("on without backfill saves the key and sends nothing", async () => {
     reset({ steps: ["answered"], sessions: { on: true, backfill: false, key: "bnz_connect_key_2" } })
     const { home, env } = connectEnv()
     history(home)
     const res = await runCli(["connect"], { env })
     assert.equal(res.status, 0, res.stderr)
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_2")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_2")
     assert.equal(gw.calls.presign.length, 0)
     assert.doesNotMatch(res.stdout, /Adding/)
   })
@@ -3289,7 +3383,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(res.stdout, "")
     assert.ok(res.ms < 2000, `connect --detach took ${res.ms}ms`)
     await waitFor(() => readStore(home, "config.json"), { timeoutMs: 8000 })
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_3")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_3")
     assert.equal(gw.calls.pairings[0].body.opener, "codex")
     await waitFor(() => readFileSync(join(store(home), "sync.log"), "utf8").includes("connect: All set."), { timeoutMs: 4000 })
     const log = readFileSync(join(store(home), "sync.log"), "utf8")
@@ -3322,7 +3416,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     ])
     assert.doesNotMatch(res.stdout, /Signed in to Bonez/, "the page was signed in already")
     assert.doesNotMatch(res.stdout, /http/, "no link to open: the page is open already")
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_4")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_4")
     assert.ok(readStore(home, "optin.json").connectOpenedAt)
   })
 
@@ -3465,7 +3559,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     await closed
     gw.answers.pairing.steps = ["answered"] // then the person answers in the browser
     await waitFor(() => readStore(home, "config.json"), { timeoutMs: 8000 })
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_7")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_7")
     assert.equal(readStore(home, "config.json").via, "connect")
     await waitFor(() => readStore(home, "connect-progress.json")?.finished)
     assert.equal(existsSync(join(store(home), "pending-connect.json")), false)
@@ -3487,7 +3581,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.ok(res.ms < 4500, `hook took ${res.ms}ms`)
     assert.equal(gw.calls.pairingResult.length, before + 1, "one request")
     const cfg = readStore(home, "config.json")
-    assert.deepEqual([cfg.apiKey, cfg.scope, cfg.via, cfg.gateway, cfg.enabled], ["bnz_connect_key_8", "global", "connect", gw.url, true])
+    assert.deepEqual([credentialIn(home).token, cfg.scope, cfg.via, cfg.gateway, cfg.enabled], ["bnz_connect_key_8", "global", "connect", gw.url, true])
     assert.equal(existsSync(join(store(home), "pending-connect.json")), false)
     // Nobody saw the answer arrive, so this start says it, once.
     assert.match(JSON.parse(res.stdout).systemMessage, /^Bonez is saving your sessions on this computer now.*being added in the background\.$/)
@@ -3510,7 +3604,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     await helperPid(home)
     gw.answers.pairing.steps = ["answered"]
     await waitFor(() => readStore(home, "config.json"), { timeoutMs: 8000 })
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_9")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_9")
   })
 
   test("an expired, unknown or long-gone pending pairing is cleared and nothing is saved", async () => {
@@ -3628,7 +3722,7 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.equal(res.status, 0, res.stderr)
     assert.equal(gw.calls.pairings.length, 1)
     assert.equal(gw.calls.pairings[0].body.opener, "installer")
-    assert.equal(readStore(home, "config.json").apiKey, "bnz_connect_key_ui")
+    assert.equal(credentialIn(home).token, "bnz_connect_key_ui")
     const s = screenOf(res.stdout)
     assert.ok(s.entered && s.restored)
     assert.equal(res.stdout.split("\x1b[?1049h").length, 2, "one screen, from the first tool to the end")

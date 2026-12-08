@@ -29,8 +29,12 @@ jobs:
       - name: The tag carries the version it is named for
         run: |
           set -euo pipefail
-          got="$(jq -r '.version' .claude-plugin/plugin.json)"
+          got="$(jq -r '.version' package.json)"
           [ "$got" = "$VERSION" ] || { echo "::error::tag v$VERSION holds plugin $got"; exit 1; }
+          # The generated plugins at the tag are the ones the marketplaces serve: they must carry that version too.
+          for f in plugins/claude/.claude-plugin/plugin.json plugins/codex/plugin.json plugins/cursor/.cursor-plugin/plugin.json; do
+            [ "$(jq -r '.version' "$f")" = "$VERSION" ] || { echo "::error::$f is not $VERSION: the tag was cut before the build was run"; exit 1; }
+          done
 
       - name: Move stable
         run: git push --force origin "HEAD:refs/heads/stable"

@@ -1,0 +1,32 @@
+{
+  "name": "bonez",
+  "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
+  "version": "0.14.1",
+  "author": {
+    "name": "Bonez",
+    "url": "https://bonez.io"
+  },
+  "homepage": "https://bonez.io",
+  "privacyPolicyUrl": "https://bonez.io/privacy",
+  "repository": "https://github.com/bonez-io/ai-plugin",
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "system-model",
+    "org-memory",
+    "memories",
+    "loops",
+    "code-search",
+    "prior-art",
+    "mcp"
+  ],
+  "userConfig": {
+    "bonez_url": {
+      "type": "string",
+      "title": "Bonez server URL",
+      "description": "Your Bonez server, e.g. https://bonez.example.com (no trailing slash, no /mcp)",
+      "default": "https://gateway.bonez.io",
+      "required": true
+    }
+  }
+}

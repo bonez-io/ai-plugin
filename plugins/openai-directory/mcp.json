@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "bonez": {
+      "type": "streamable-http",
+      "url": "https://gateway.bonez.io/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "bonez:read",
+              "bonez:memory",
+              "bonez:write"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

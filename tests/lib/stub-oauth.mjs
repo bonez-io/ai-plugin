@@ -22,6 +22,8 @@ export function startStubOAuth({
   cliClientId = undefined,
   // The auth0.domain it says; by default this origin's host, the authorization server above.
   authDomain = undefined,
+  // The `scope` the token endpoint reports for a login, as an authorization server does when it grants less than was asked.
+  grantedScope = undefined,
 } = {}) {
   const calls = { device: [], token: [], prm: 0, oidc: 0, authConfig: 0 }
   let polls = 0
@@ -95,6 +97,7 @@ export function startStubOAuth({
         return json(res, 200, {
           access_token: "at-1",
           expires_in: 3600,
+          ...(grantedScope ? { scope: grantedScope } : {}),
           ...(refreshTokenOnLogin ? { refresh_token: refreshTokenOnLogin } : {}),
         })
       }
