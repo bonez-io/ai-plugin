@@ -261,15 +261,19 @@ describe("no guidance anywhere asks for an empty memory_recall", () => {
     for (const file of files) assertNoEmptyCall(read(file), file)
   })
 
-  test("every always-loaded rule, skill and context command names repo and message on the seed call", () => {
-    const seed = [
-      "codex/AGENTS.md", "cursor/AGENTS.md", "cursor/rules/bonez.mdc", "cursor-directory/rules/bonez.mdc",
-      "commands/context.md", "claude-directory/commands/context.md", "codex/prompts/context.md",
-      "cursor/commands/bonez-context.md", "cursor-directory/commands/bonez-context.md",
-    ]
+  test("every always-loaded rule and the recall skill and command name repo and message on the seed call", () => {
+    const seed = ["codex/AGENTS.md", "cursor/AGENTS.md", "cursor/rules/bonez.mdc", "cursor-directory/rules/bonez.mdc"]
     for (const file of seed) assert.match(read(file), /`memory_recall\(\{repo, message\}\)`/, file)
+    for (const file of ["skills/recalling-team-context/SKILL.md", "commands/recall.md"]) {
+      const text = read(file)
+      assert.match(text, /`recall_memories`/, file)
+      assert.match(text, /`repo`/, file)
+      assert.match(text, /`message`/, file)
+    }
+    assert.ok(read("skills/recalling-team-context/SKILL.md").includes('{"repo": "owner/repo", "message": "<the task in one sentence>"}'))
+    assert.match(read("skills/recalling-team-context/SKILL.md"), /If the server refuses `message` together with `refs`, send the refs alone/)
+    const skills = ["codex/skills", "cursor/skills", "claude-directory/skills", "cursor-directory/skills"].map((d) => `${d}/session-context/SKILL.md`)
     const call = '`{"repo": "owner/repo", "message": "<the task in one sentence>"}`'
-    const skills = ["skills", "cursor/skills", "codex/skills", "claude-directory/skills", "cursor-directory/skills"].map((d) => `${d}/session-context/SKILL.md`)
     for (const file of [...skills, "codex/AGENTS.md", "cursor/AGENTS.md"]) {
       const text = read(file)
       assert.ok(text.includes(call), `${file} lacks the seed call`)
