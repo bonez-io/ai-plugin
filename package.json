@@ -1,7 +1,20 @@
 {
-  "name": "opencode-bonez-capture",
-  "private": true,
+  "name": "@bonez/opencode",
   "version": "0.14.1",
+  "description": "Bonez for OpenCode: the Bonez System Model tools, skills and commands, team context at session start, and session saving.",
+  "license": "MIT",
   "type": "module",
-  "exports": { ".": "./opencode/server.js", "./server": "./opencode/server.js" }
+  "keywords": ["opencode", "opencode-plugin", "bonez", "mcp"],
+  "exports": { ".": "./opencode/server.js", "./server": "./opencode/server.js" },
+  "files": [
+    "opencode",
+    "bin/lib",
+    "bin/vendor",
+    "bin/bonez-session-sync.mjs",
+    "skills",
+    "commands",
+    "LICENSE"
+  ],
+  "engines": { "node": ">=18" },
+  "publishConfig": { "access": "public" }
 }

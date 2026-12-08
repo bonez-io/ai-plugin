@@ -68,6 +68,7 @@ import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
 import { SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
+import { exportGrokSession, findGrokSession, grokIdFromPath, grokPayload, grokSessionCwd, grokSessionFiles, parseGrokSession } from "./lib/grok.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
 
@@ -645,7 +646,9 @@ function readStdinSync() {
 
 async function cmdHook(agent, event) {
   if (disabledByEnv()) return
-  if (agent !== "claude" && agent !== "codex" && agent !== "cursor") return
+  // Grok Build runs this plugin's Claude Code hook commands, and says so in the environment of every hook it runs.
+  if (agent === "claude" && process.env.GROK_HOOK_EVENT) agent = "grok"
+  if (agent !== "claude" && agent !== "codex" && agent !== "cursor" && agent !== "grok") return
   if (event !== "session-end" && event !== "session-start" && event !== "turn-end" && event !== "tool-use") return
 
   const claudeStart = agent === "claude" && event === "session-start"
@@ -685,6 +688,7 @@ async function cmdHook(agent, event) {
     return
   }
   if (!payload || typeof payload !== "object") return
+  if (agent === "grok") payload = grokPayload(payload)
   if (event === "tool-use") return recordTouch(agent, payload)
 
   ensureDataDir()
@@ -750,6 +754,7 @@ function spawnWorker(args) {
 function resolveTranscriptPath(agent, sessionId) {
   if (!sessionId) return undefined
   if (agent === "codex") return codexRollouts().find((p) => transcriptId(p).endsWith(sessionId))
+  if (agent === "grok") return findGrokSession(sessionId)
   const root =
     agent === "claude"
       ? join(paths.claudeHome, "projects")
@@ -1035,9 +1040,10 @@ const codexTranscriptId = (p) => transcriptId(p).match(UUID_TAIL_RE)?.[1] ?? tra
 
 // Every harness's history, for `backfill`. Cursor keeps other files under projects/,
 // so only its agent-transcripts count.
-const BACKFILL_AGENTS = ["claude", "codex", "cursor"]
+const BACKFILL_AGENTS = ["claude", "codex", "cursor", "grok"]
 function findBackfillTargets(agent, state, since = 0, quietMs) {
   if (agent === "claude") return findClaudeBackfillTargets(state, since, quietMs)
+  if (agent === "grok") return findGrokTargets(state, { since, quietMs })
   if (agent === "codex") {
     // Compressed rollouts this Node cannot read are left out here, and counted by unreadableCodexRollouts.
     const files = codexRollouts().filter((p) => zstdDecompress || !isZst(p))
@@ -1473,7 +1479,7 @@ async function completeUpload(gatewayUrl, apiKey, uploadId) {
 // The gateway validates this against its own allow-list
 // ({"cursor", "claude-code", "codex", "all"}), and the pipeline stores it verbatim on the
 // :Convo node. Only the Claude leg's name differs from our internal short name.
-const WIRE_AGENT = { claude: "claude-code", codex: "codex", cursor: "cursor" }
+const WIRE_AGENT = { claude: "claude-code", codex: "codex", cursor: "cursor", grok: "grok-build" }
 function wireAgentFor(agent) {
   return WIRE_AGENT[agent] ?? agent
 }
@@ -1667,6 +1673,7 @@ function inCaptureScope(cfg, dir) {
 }
 
 async function uploadOne({ agent, cfg, sessionId, transcriptPath, cwd }) {
+  if (agent === "grok") return uploadGrok({ cfg, sessionId, transcriptPath, cwd })
   if (!transcriptPath || !existsSync(transcriptPath)) {
     await log(`upload: session=${sessionId} agent=${agent} skipped — transcript not found (${transcriptPath ?? "unresolved"})`)
     return
@@ -1706,6 +1713,41 @@ async function uploadOne({ agent, cfg, sessionId, transcriptPath, cwd }) {
   // keys the Session node on it (`user:<user id>:<sessionId>`, import_activities._session_key),
   // so a session uploaded before as the stem would come back as a second Session under the UUID.
   return uploadConversation({ agent, cfg, scope, repos, conversation, scrubber })
+}
+
+// ------------------------------------------------------------------------------ Grok Build
+// The reader is bin/lib/grok.mjs (what is documented, and what is not). Same shape as the other legs: find the
+// sessions, parse one under the capture scope, upload it through uploadConversation.
+const GROK_CATCHUP_MAX = 5
+
+// Sessions of Grok Build not yet uploaded at their current content, newest first. `cwd` limits them to one
+// workspace (the start-of-session catch-up); without it every workspace counts (backfill).
+function findGrokTargets(state, { since = 0, quietMs, excludeId, cwd, cap = 0 } = {}) {
+  const files = grokSessionFiles()
+    .filter((s) => s.id !== excludeId && (!cwd || grokSessionCwd(s.path) === cwd))
+    .map((s) => s.path)
+  return staleTranscriptTargets(null, { excludeId: null, state, cap, idOf: (p) => grokIdFromPath(p), since, files, quietMs })
+}
+
+async function uploadGrok({ cfg, sessionId, transcriptPath, cwd }) {
+  const { scope, repos } = captureScope(cfg)
+  const scrubber = new Scrubber()
+  const parse = (path) => parseGrokSession({ path, sessionId, scrubber, repos, scope, cwd, repoFor })
+  let conversation = transcriptPath && existsSync(transcriptPath) && !isSidechainTranscript(transcriptPath) ? parse(transcriptPath) : null
+  if (!conversation) {
+    // The session's files could not be read: ask Grok for its own export (Markdown).
+    const exported = exportGrokSession(sessionId)
+    try {
+      conversation = exported && parse(exported.path)
+    } finally {
+      exported?.cleanup()
+    }
+  }
+  if (!conversation) {
+    await log(`upload: session=${sessionId} agent=grok skipped — no readable session, no messages, or outside the configured repo scope`)
+    return
+  }
+  return uploadConversation({ agent: "grok", cfg, scope, repos, conversation, scrubber })
 }
 
 async function uploadConversation({ agent, cfg, scope, repos, conversation, scrubber }) {
@@ -1785,13 +1827,21 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   return true
 }
 
+// When this computer last uploaded the OpenCode session `id` (epoch ms), or undefined.
+export const openCodeUploadedAt = (id) => loadState()[id]?.lastUploadedAt
+
+// The capture settings an OpenCode session in `cwd` would upload under, or undefined when it would not be saved.
+export function openCodeCaptureConfig(cwd) {
+  // loadConfig() folds the computer credential in: saving is on only with session_saving and the sessions scope,
+  // and the token is refreshed by resolveBearer when an upload needs it.
+  const cfg = loadConfig()
+  return !disabledByEnv() && cfg?.enabled && hasCredential(cfg) && typeof cwd === "string" && isAbsolute(cwd) &&
+    inCaptureScope(cfg, cwd) && captureGatewayAllowed(gatewayBaseUrl()) && !signInMismatch(cfg, gatewayBaseUrl()) && cfg || undefined
+}
+
 export async function captureOpenCode(session, readMessages) {
   const cwd = session.location?.directory
-  const allowed = () => {
-    const cfg = loadConfig()
-    return !disabledByEnv() && cfg?.enabled && hasCredential(cfg) && isAbsolute(cwd) &&
-      inCaptureScope(cfg, cwd) && captureGatewayAllowed(gatewayBaseUrl()) && !signInMismatch(cfg, gatewayBaseUrl()) && cfg
-  }
+  const allowed = () => openCodeCaptureConfig(cwd)
   if (!cwd || session.parentID || session.fork || !session.id || !allowed()) return
   const records = await readMessages()
   const cfg = allowed()
@@ -1869,6 +1919,14 @@ async function cmdUpload(agent, event, payloadFile) {
       return
     }
     await uploadOne({ agent, cfg, sessionId: target.sessionId, transcriptPath: target.transcriptPath })
+    return
+  }
+
+  if (agent === "grok" && event === "session-start") {
+    const root = workspaceRootFrom(payload)
+    const targets = findGrokTargets(loadState(), { excludeId: payload.session_id, cwd: root, cap: GROK_CATCHUP_MAX })
+    await log(`upload: grok session-start — ${targets.length} stale session(s) to flush`)
+    for (const t of targets) await uploadOne({ agent, cfg, sessionId: t.sessionId, transcriptPath: t.transcriptPath, cwd: root })
     return
   }
 
@@ -3527,7 +3585,7 @@ async function cmdBackfill(rest) {
   }
 
   // One list across every harness, newest first, so a run sends the most recent work wherever it ran.
-  const names = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" }
+  const names = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", grok: "Grok Build" }
   const { perAgent, targets } = allBackfillTargets(agents, loadState(), since)
   const unreadable = agents.includes("codex") ? unreadableCodexRollouts() : 0
   if (unreadable) console.log(zstdNotice(unreadable))
@@ -3657,7 +3715,7 @@ async function cmdStatus() {
   lines.push(
     `  gateway:  ${gatewayBaseUrl()} (from ${gatewaySource()})`,
     ...hookGatewayLines(cfg),
-    `  clients:  Claude Code, Codex, Cursor (one sign-in, shared store)`,
+    `  clients:  Claude Code, Codex, Cursor, Grok Build (one sign-in, shared store)`,
     `  sessions synced: ${Object.keys(state).length}`,
     `  installed:${cfg.installedAt ?? "unknown"}`,
     `  hook reads: ${describeDataDir()}`,
@@ -3815,7 +3873,7 @@ async function main() {
       await cmdBackfill(rest)
       return
     default:
-      console.log("bonez-session-sync — capture Claude Code, Codex and Cursor sessions into bonez")
+      console.log("bonez-session-sync — capture Claude Code, Codex, Cursor and Grok Build sessions into bonez")
       console.log("")
       console.log("usage:")
       console.log("  bonez-session-sync.mjs connect [--opener <tool>] [--no-open] [--detach] [--pair CODE.SECRET]")
@@ -3833,7 +3891,7 @@ async function main() {
       console.log("  bonez-session-sync.mjs status")
       console.log("  bonez-session-sync.mjs disable")
       console.log("  bonez-session-sync.mjs enable")
-      console.log("  bonez-session-sync.mjs backfill [--dry-run] [--limit=N] [--agent=claude|codex|cursor] [--since-days=N]")
+      console.log("  bonez-session-sync.mjs backfill [--dry-run] [--limit=N] [--agent=claude|codex|cursor|grok] [--since-days=N]")
       console.log("                                                                  upload past sessions")
       process.exitCode = !cmd || ["--help", "-h", "help"].includes(cmd) ? 0 : 1
   }
@@ -3886,6 +3944,7 @@ export {
   normalizeCodexLine,
   parseCodexRollout,
   findCursorCatchupTargets,
+  findGrokTargets,
   findClaudeCatchupTargets,
   findClaudeBackfillTargets,
   staleTranscriptTargets,

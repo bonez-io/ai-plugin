@@ -1,10 +1,19 @@
 import { captureOpenCode } from "../bin/bonez-session-sync.mjs"
+import { backfillOpenCode } from "./backfill.js"
+import { registerContent } from "./content.js"
+import { registerMcp } from "./mcp.js"
+import { registerOnboarding } from "./onboarding.js"
 import { registerSystemModel } from "./system-model.js"
 
+const BACKFILL_DELAY_MS = 20_000
+
 export default {
-  id: "bonez-capture",
+  id: "bonez",
   async setup(ctx) {
+    await registerMcp(ctx)
+    await registerContent(ctx)
     await registerSystemModel(ctx)
+    await registerOnboarding(ctx)
     const controller = new AbortController()
     const { signal } = controller
     const events = ctx.event.subscribe({
@@ -24,6 +33,23 @@ export default {
         }
       }
     })().catch(() => { if (!signal.aborted) console.warn("Bonez: OpenCode event stream ended unexpectedly.") })
-    return async () => { controller.abort(); await running }
+    const backfill = scheduleBackfill(ctx, signal)
+    return async () => { controller.abort(); await Promise.allSettled([running, backfill]) }
   },
+}
+
+// The project's sessions of the last 14 days, from the OpenCode CLI (`session list`, `session export`; the database
+// is never opened), shortly after start. What was sent is remembered per session, so a start with nothing new
+// costs one `session list`.
+async function scheduleBackfill(ctx, signal) {
+  try {
+    await new Promise(resolve => {
+      const timer = setTimeout(resolve, BACKFILL_DELAY_MS)
+      signal.addEventListener("abort", () => { clearTimeout(timer); resolve() }, { once: true })
+    })
+    if (signal.aborted) return
+    await backfillOpenCode({ directory: ctx.location.directory, store: ctx.storage })
+  } catch {
+    /* optional: the next start tries again */
+  }
 }

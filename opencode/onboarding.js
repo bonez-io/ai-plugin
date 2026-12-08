@@ -1,0 +1,22 @@
+export const SIGN_IN_LINE =
+  "The Bonez server is configured in OpenCode but not signed in yet. Signing in (/mcps, then bonez) adds the Bonez tools and the team context saved for this repository."
+
+// One line, once per session, in the session's context (never in a tool description) while the Bonez server
+// waits for its sign-in.
+export async function registerOnboarding(ctx) {
+  const told = new Set()
+  const needsSignIn = async () => {
+    try {
+      const { data } = await ctx.mcp.list({ location: { directory: ctx.location.directory } }, { signal: AbortSignal.timeout(600) })
+      return data.some(server => server.name === "bonez" && server.status.status === "needs_auth")
+    } catch {
+      return false
+    }
+  }
+  await ctx.session.hook("context", async ({ sessionID, system }) => {
+    if (told.has(sessionID) || !(await needsSignIn())) return
+    told.add(sessionID)
+    if (told.size > 300) told.delete(told.values().next().value)
+    system.push({ type: "text", text: SIGN_IN_LINE })
+  })
+}

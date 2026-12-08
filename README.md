@@ -8,13 +8,28 @@ Bonez indexes your org's repos, tickets, PRs, docs, conversations, and people in
 
 Install page: <https://gateway.bonez.io/mcp/install>.
 
-**OpenCode 2 session capture:** install the server plugin from a release containing the OpenCode
-adapter with `opencode plugin add 'github:bonez-io/ai-plugin#stable'`. For development, add the
-absolute checkout directory to OpenCode's `plugins` array. `opencode plugin list` shows `bonez-capture`.
-It uses this computer's Bonez session-saving settings and credential, independently of MCP sign-in.
-On a completed or interrupted run, it saves the visible user and assistant conversation under the
-OpenCode session ID. It skips subagents, attachments, tool output and reasoning. When saving is off
-or the directory is outside your capture scope, it does not read the transcript.
+**OpenCode 2** (`@bonez/opencode`). Add the package to OpenCode's `plugins` in `opencode.json`:
+
+```jsonc
+{ "plugins": ["@bonez/opencode"] }
+```
+
+For development, add the absolute path of this checkout instead; `opencode plugin list` shows `bonez`. The plugin:
+
+- adds the Bonez remote MCP server, with the OAuth client pinned to the Bonez CLI application (never dynamic
+  registration), so `/mcps` then `bonez` signs in. A `bonez` server you already configured keeps its URL and headers;
+  only a missing `oauth` block is filled in. Until you sign in, the session context carries one line saying so;
+- registers every `skills/*/SKILL.md` and every `commands/*.md` of the package it finds (a command `recall` becomes
+  `/bonez-recall`), so a skill or command added to those folders needs no change here;
+- puts the team's saved context in the session's instructions, from the Bonez credential of this computer or
+  OpenCode's own sign-in;
+- saves sessions when a run completes or is interrupted: the visible user and assistant conversation under the OpenCode
+  session ID, with secrets masked on this computer. Subagents, attachments, tool output and reasoning are skipped. It
+  uses the session-saving settings of this computer (`bonez-session-sync.mjs on`) or, when none are set, the
+  computer credential `~/.bonez/credentials.json` when it has `session_saving: true` and the `bonez:sessions` scope.
+  When saving is off or the directory is outside the capture scope, the transcript is not read;
+- a little after OpenCode starts, saves the project's sessions of the last 14 days it has not saved yet. It reads them
+  with `opencode session list --format json` and `opencode session export`, never OpenCode's database.
 
 In Claude Code (needs 2.1.292 or later):
 
@@ -89,7 +104,7 @@ update signal for a tool that cannot update itself.
 
 - **One step to connect.** The installer, or the plugin's first session, opens the Bonez setup page. You sign in each coding tool and turn on session saving there; this computer then collects its key by itself, even if the terminal was closed (the next session start picks it up within 7 days). `connect` creates the pairing; with `BONEZ_PAIR` or `--pair` it joins the one Settings → Bonez Plugin made.
 - **One installer screen.** `install-ui` draws the whole install on one screen, from the first tool to "All set", with a plain view for pipes and CI. Codex's sign-in link stays on screen until Codex signs in.
-- **Session saving asks once, then stays out of the way.** The first session offers it with one click; `/bonez:capture` (Claude Code), `/bonez-capture` (Cursor) and `bonez-session-sync.mjs on|decline|status|backfill` everywhere. Backfill covers Claude Code, Codex and Cursor.
+- **Session saving asks once, then stays out of the way.** The first session offers it with one click; `/bonez:capture` (Claude Code), `/bonez-capture` (Cursor) and `bonez-session-sync.mjs on|decline|status|backfill` everywhere. Backfill covers Claude Code, Codex, Cursor and Grok Build.
 - **Fixes.** Cursor sessions in folders whose path has dots, spaces or underscores are found at session start. A Cursor sub-agent's transcript is never uploaded as its own session. Claude Code no longer calls `memory_recall` on every prompt (the hook's `once` was ignored by Claude Code); the session-start context asks the agent to recall when the work needs it.
 
 ### What is new in 0.11.2
@@ -504,6 +519,13 @@ learns from them too. It is **off until you say yes**: on a machine where it was
 session start opens a setup page in the browser once. One click there turns it on for every repo on
 the machine. The step-by-step guide, with a test of both backfill and live capture, is
 [docs/session-capture.md](docs/session-capture.md).
+
+**Grok Build.** Grok keeps its sessions under `~/.grok/sessions/` and runs this plugin's Claude Code hooks, so the
+same `SessionEnd` and `SessionStart` commands save and catch up its sessions; the hook recognises Grok by the `GROK_*`
+variables it sets. They are uploaded as `grok-build`, with secrets masked first, and `bonez-session-sync.mjs backfill
+--agent=grok` adds the earlier ones. **Unverified:** Grok does not document the files inside `~/.grok/sessions/`, so
+the reader (`bin/lib/grok.mjs`) accepts the plausible shapes (JSONL or JSON, Anthropic- or OpenAI-style blocks) and
+falls back to the documented `grok export`. `tests/fixtures/grok-session.jsonl` is a stand-in, not a captured session.
 
 **The setup page (`connect`).** `bonez-session-sync.mjs connect [--opener <tool>] [--no-open] [--detach]`
 asks the Bonez server for a one-time setup link, opens it in the browser (`open`, `xdg-open` or
