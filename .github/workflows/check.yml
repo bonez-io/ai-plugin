@@ -15,69 +15,51 @@ jobs:
         with:
           node-version: "22"
 
-      - name: JSON validity of all manifests
+      - name: The generated plugins are what the build makes (no difference, nothing stale)
         run: |
           set -euo pipefail
-          for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .mcp.json server.json hooks/hooks.json cursor/mcp.json cursor/hooks/hooks.json cursor/.cursor-plugin/plugin.json .cursor-plugin/marketplace.json codex/.codex-plugin/plugin.json codex/.mcp.json .agents/plugins/marketplace.json claude-directory/.claude-plugin/plugin.json claude-directory/.mcp.json cursor-directory/.cursor-plugin/plugin.json cursor-directory/mcp.json; do
+          # plugins/, the three marketplaces and the version in server.json are generated from the sources by
+          # scripts/build-plugins.mjs. Nobody edits them: change a source, run the build, commit the result.
+          node scripts/build-plugins.mjs
+          git diff --exit-code -- plugins .claude-plugin .agents .cursor-plugin server.json || {
+            echo "::error::generated files are stale: run node scripts/build-plugins.mjs and commit the result."; exit 1; }
+          test -z "$(git ls-files --others --exclude-standard -- plugins .claude-plugin .agents .cursor-plugin server.json)" || {
+            echo "::error::the build produced files that are not committed"; exit 1; }
+          node scripts/build-plugins.mjs --check
+
+      - name: Directory packages hold only what the directories accept
+        run: |
+          set -euo pipefail
+          # Anthropic's portal (7 December): no CLAUDE.md, CLAUDE.local.md or AGENTS.md (or a file that shares such a
+          # name); only Markdown, text, JSON, YAML and PNG, JPEG, GIF, WebP or ICO images; under 256 KiB a file and
+          # 512 files; no hooks, bin or scripts.
+          node scripts/check-directory-files.mjs
+
+      - name: JSON validity of every manifest
+        run: |
+          set -euo pipefail
+          for f in server.json .claude-plugin/marketplace.json .agents/plugins/marketplace.json .cursor-plugin/marketplace.json \
+                   scripts/plugin/meta.json scripts/plugin/public-tools.json scripts/plugin/openai/metadata.json \
+                   scripts/plugin/codex/hooks.json scripts/plugin/cursor/hooks.json hooks/hooks.json; do
             jq empty "$f"
             echo "ok: $f"
           done
+          for f in $(git ls-files 'plugins/*.json' 'plugins/**/*.json'); do jq empty "$f"; done
+          echo "ok: every generated JSON file"
 
-      - name: Cursor hooks.json carries the schema version
+      - name: claude plugin validate --strict (the marketplace, the full plugin, the directory plugin)
         run: |
           set -euo pipefail
-          # Cursor's hooks.json REQUIRES "version": 1 at the top level. Without it the
-          # file parses as JSON and is silently ignored: no beforeMCPExecution step is
-          # ever requested, so the write gate never runs and memory_save/rules_write writes go
-          # through unguarded. Verified on Cursor 3.18.25 (2026-09-03) against the
-          # marketplace-installed plugin; adding the field made the gate fire.
-          jq -e '.version == 1' cursor/hooks/hooks.json >/dev/null
-          echo "ok: cursor/hooks/hooks.json version 1"
-
-      - name: Version parity across manifests
-        run: |
-          set -euo pipefail
-          plugin_version="$(jq -r '.version' .claude-plugin/plugin.json)"
-          marketplace_version="$(jq -r '.plugins[] | select(.name == "bonez") | .version' .claude-plugin/marketplace.json)"
-          server_version="$(jq -r '.version' server.json)"
-          codex_version="$(jq -r '.version' codex/.codex-plugin/plugin.json)"
-          cursor_version="$(jq -r '.version' cursor/.cursor-plugin/plugin.json)"
-          directory_version="$(jq -r '.version' claude-directory/.claude-plugin/plugin.json)"
-          cursor_dir_version="$(jq -r '.version' cursor-directory/.cursor-plugin/plugin.json)"
-          echo "plugin.json:      $plugin_version"
-          echo "marketplace.json: $marketplace_version"
-          echo "server.json:      $server_version"
-          echo "codex plugin:     $codex_version"
-          echo "cursor plugin:    $cursor_version"
-          echo "directory plugin: $directory_version"
-          if [ "$plugin_version" != "$marketplace_version" ] || [ "$plugin_version" != "$server_version" ] \
-             || [ "$plugin_version" != "$codex_version" ] || [ "$plugin_version" != "$cursor_version" ] \
-             || [ "$plugin_version" != "$directory_version" ] || [ "$plugin_version" != "$cursor_dir_version" ]; then
-            echo "::error::Version drift between manifests — one version, everywhere (see PostHog's 1.1.58/1.0.56/1.1.52/1.0.54 drift for why)."
-            exit 1
-          fi
-
-      - name: Plugin-version header matches the version
-        run: |
-          set -euo pipefail
-          # The gateway reads x-bonez-plugin-version to tell a user their plugin is behind.
-          # A release that bumps the manifests but not these headers would report itself as old.
-          v="$(jq -r '.version' .claude-plugin/plugin.json)"
-          for spec in '.mcp.json|.mcpServers.bonez.headers' \
-                      'codex/.mcp.json|.mcpServers.bonez.http_headers' \
-                      'cursor/mcp.json|.mcpServers.bonez.headers' \
-                      'claude-directory/.mcp.json|.mcpServers.bonez.headers' \
-                      'cursor-directory/mcp.json|.mcpServers.bonez.headers'; do
-            f="${spec%%|*}"; path="${spec##*|}"
-            got="$(jq -r "$path[\"x-bonez-plugin-version\"]" "$f")"
-            [ "$got" = "$v" ] || { echo "::error::$f sends x-bonez-plugin-version $got, plugin is $v"; exit 1; }
-            echo "ok: $f $got"
-          done
+          npm install --global @anthropic-ai/claude-code
+          claude --version
+          claude plugin validate . --strict
+          claude plugin validate plugins/claude --strict
+          claude plugin validate plugins/claude-directory --strict --profile directory
 
       - name: Hook scripts parse (bash -n)
         run: |
           set -euo pipefail
-          for f in hooks/*.sh tests/*.sh cursor/hooks/*.sh; do
+          for f in hooks/*.sh tests/*.sh scripts/plugin/cursor/*.sh; do
             bash -n "$f"
             echo "ok: $f"
           done
@@ -85,13 +67,25 @@ jobs:
       - name: Write gate tests
         run: ./tests/test_gate.sh
 
-      - name: bonez-session-sync.mjs syntax + vendored bundle
+      - name: Sources and scripts parse
         run: |
           set -euo pipefail
-          for f in bin/*.mjs bin/lib/*.mjs bin/vendor/*.mjs cursor/bin/*.mjs cursor/bin/lib/*.mjs cursor/bin/vendor/*.mjs codex/bin/*.mjs codex/bin/lib/*.mjs skills/creating-a-plugin/templates/scripts/*.mjs scripts/*.mjs contribute/*.mjs tests/*.mjs tests/lib/*.mjs; do
+          for f in bin/*.mjs bin/lib/*.mjs bin/vendor/*.mjs scripts/*.mjs scripts/lib/*.mjs contribute/*.mjs tests/*.mjs tests/lib/*.mjs; do
             node --check "$f"
             echo "ok: $f"
           done
+          if [ -d skills ]; then
+            find skills -name '*.mjs' -print0 | xargs -0 -r -n1 node --check
+          fi
+
+      - name: Generated plugins (versions, file sets, marketplaces, directory rules)
+        run: ./tests/test_plugins.sh
+
+      - name: Skills and commands (tool names, descriptions, directory-safe wording)
+        run: ./tests/test_skills.sh
+
+      - name: Hooks run from the generated plugin folders
+        run: ./tests/test_legs.sh
 
       - name: Session capture tests
         run: ./tests/test_session_sync.sh
@@ -125,290 +119,34 @@ jobs:
       - name: Plugin push tests (API key and browser sign-in)
         run: ./tests/test_plugin_push.sh
 
-      - name: Plugin-creator on the Cursor and Codex legs (byte copies of the tools, skill forks, flows; the Codex flow is the new-plugin skill)
-        run: ./tests/test_legs.sh
-
       - name: Recall hook arguments (repo and task on the seed call, message with refs, no prompt text, first prompt only)
         run: ./tests/test_recall_args.sh
 
       - name: Windows-portability tests (shared hash vectors, path normalisation, line endings, hook commands)
         run: ./tests/test_windows.sh
 
-      - name: Codex asks before memory_save and rules_write (approval_mode prompt, never approve)
+      - name: Codex asks before every write tool (approval_mode prompt, never approve)
         run: ./tests/test_codex_approval.sh
 
       - name: The sign-in client comes from the gateway; every static config names the shipped one the installer swaps
         run: ./tests/test_client_id.sh
 
-      - name: Skills parity across harness legs
-        run: |
-          set -euo pipefail
-          # All three legs must expose the SAME SET of skills, bar one: Codex also has
-          # new-plugin, the plugin creator, as a skill. A Codex plugin cannot ship custom
-          # prompts, so a /prompts: command would not exist after `codex plugin add`; the
-          # flow that Claude Code and Cursor run as a command is a skill there
-          # (tests/legs.test.mjs pins it against commands/new-plugin.md). Cursor's copy is
-          # byte-identical to the canonical one — its write gate works, so the
-          # Claude wording ("expect the harness to ask") is true there — with one
-          # exception: creating-a-plugin/SKILL.md, whose tool paths cannot be
-          # ${CLAUDE_PLUGIN_ROOT} on a harness that has no such variable (the rest
-          # of that skill folder is still byte-identical; tests/legs.test.mjs pins
-          # the SKILL.md rewrite line by line). Codex deliberately forks
-          # remembering and reviewing-with-org-rules because its write prompt comes from
-          # the per-tool approval_mode in codex/.mcp.json (and, on the old `rules` tool, also fired for reads),
-          # which the Claude wording does not say, plus the same creating-a-plugin
-          # SKILL.md; anything beyond those three is drift. The two agent skills
-          # (suggesting-agents, creating-an-agent) name no tool paths and no gate,
-          # so every leg holds the same bytes; tests/legs.test.mjs pins their
-          # wording and that every leg carries the same description per skill.
-          test -f codex/skills/new-plugin/SKILL.md || {
-            echo "::error::codex/skills/new-plugin/SKILL.md is missing — the Codex plugin has no way to create a plugin."; exit 1; }
-          diff <(ls skills) <(ls cursor/skills) || {
-            echo "::error::skills/ and cursor/skills/ expose different skill sets."; exit 1; }
-          diff <(ls skills) <(ls codex/skills | grep -vx new-plugin) || {
-            echo "::error::skills/ and codex/skills/ expose different skill sets (codex has new-plugin on top, and nothing else)."; exit 1; }
-          for leg in codex cursor; do
-            diff -r -x SKILL.md skills/creating-a-plugin "$leg/skills/creating-a-plugin" || {
-              echo "::error::$leg/skills/creating-a-plugin has drifted from skills/creating-a-plugin (SKILL.md aside) — re-copy it."; exit 1; }
-          done
-          if ! diff -r -x creating-a-plugin skills cursor/skills; then
-            echo "::error::cursor/skills has drifted — re-copy it (rm -rf cursor/skills && cp -R skills cursor/skills, then redo cursor/skills/creating-a-plugin/SKILL.md: tests/legs.test.mjs says how)."
-            exit 1
-          fi
-          expected="creating-a-plugin remembering reviewing-with-org-rules"
-          actual="$(for d in $(ls skills); do
-            cmp -s "skills/$d/SKILL.md" "codex/skills/$d/SKILL.md" || echo "$d"
-          done | sort | tr '\n' ' ' | sed 's/ $//')"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::codex/skills divergence changed."
-            echo "  expected exactly: $expected"
-            echo "  found:            $actual"
-            exit 1
-          fi
-          for s in suggesting-agents creating-an-agent; do
-            test -f "skills/$s/SKILL.md" || { echo "::error::skills/$s/SKILL.md is missing — the agent skills are part of every leg."; exit 1; }
-            for leg in cursor codex; do
-              cmp -s "skills/$s/SKILL.md" "$leg/skills/$s/SKILL.md" || {
-                echo "::error::$leg/skills/$s has drifted from skills/$s — re-copy it."; exit 1; }
-            done
-          done
-          echo "ok: skill sets match (codex adds new-plugin); cursor/skills identical bar creating-a-plugin/SKILL.md; codex divergence is the documented three; agent skills identical in all legs"
-
-      - name: Cursor plugin structure
-        run: |
-          set -euo pipefail
-          # Cursor discovers a plugin's parts at DEFAULT paths relative to the
-          # plugin root (docs: Plugins). If one is missing or misplaced the
-          # plugin still installs and simply does nothing — silent, which is the
-          # failure mode worth a CI gate.
-          test -f cursor/.cursor-plugin/plugin.json || { echo "::error::cursor manifest missing"; exit 1; }
-          test -f cursor/mcp.json                   || { echo "::error::cursor/mcp.json missing"; exit 1; }
-          test -f cursor/hooks/hooks.json           || { echo "::error::cursor/hooks/hooks.json missing"; exit 1; }
-          test -x cursor/hooks/gate-write.sh        || { echo "::error::cursor gate not executable"; exit 1; }
-          # The plugin must be SELF-CONTAINED. A marketplace install copies the
-          # plugin directory on its own — there is no parent repo behind it — so
-          # the gate cannot be a shim reaching ../../hooks/. It is a byte copy,
-          # pinned here, because a gate that fails to exec is a gate that lets
-          # writes through (Cursor fails open by default).
-          cmp -s hooks/gate-write.sh cursor/hooks/gate-write.sh || {
-            echo "::error::cursor/hooks/gate-write.sh has drifted from hooks/gate-write.sh — re-copy it."; exit 1; }
-          test -d cursor/skills                     || { echo "::error::cursor/skills missing"; exit 1; }
-          test -d cursor/commands                   || { echo "::error::cursor/commands missing"; exit 1; }
-          # Plugins can ship rules (cursor.com/docs/plugins: rules/*.mdc). The always-apply
-          # rule is what makes Cursor reach for Bonez and suggest agents unasked; without
-          # alwaysApply: true it is offered only when it looks relevant, which defeats it.
-          grep -qx 'alwaysApply: true' cursor/rules/bonez.mdc || { echo "::error::cursor/rules/bonez.mdc missing or not alwaysApply: true"; exit 1; }
-
-          # The marketplace entry must point at a plugin that actually exists.
-          src="$(jq -r '.plugins[] | select(.name=="bonez") | .source' .cursor-plugin/marketplace.json)"
-          test -f "$src/.cursor-plugin/plugin.json" || { echo "::error::marketplace source $src has no manifest"; exit 1; }
-
-          # Version parity extends to the Cursor manifests.
-          v="$(jq -r '.version' .claude-plugin/plugin.json)"
-          [ "$(jq -r '.version' cursor/.cursor-plugin/plugin.json)" = "$v" ] \
-            || { echo "::error::cursor plugin.json version != $v"; exit 1; }
-          [ "$(jq -r '.metadata.version' .cursor-plugin/marketplace.json)" = "$v" ] \
-            || { echo "::error::cursor marketplace version != $v"; exit 1; }
-
-          # The hook command is resolved from the plugin root — prove it runs and
-          # that the shim reaches the shared gate.
-          # Run it the way a real install runs it: the plugin directory COPIED
-          # somewhere else entirely, with no repo above it. Testing in-tree would
-          # pass even for a plugin that only works in-tree.
-          standalone="$(mktemp -d)/bonez"
-          cp -R cursor "$standalone"
-          out="$(cd "$standalone" && printf '%s' '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}' | ./hooks/gate-write.sh)"
-          echo "$out" | grep -q '"permission":"ask"' || {
-            echo "::error::the plugin is not self-contained — the gate did not fire from a standalone copy"; exit 1; }
-          echo "ok: gate fires from a standalone plugin copy"
-
-          # Session capture, same self-containment trap as the gate. The Cursor leg
-          # runs the SAME bin/bonez-session-sync.mjs as the Claude Code and Codex
-          # legs, so the plugin must carry its own byte copy of it (and of the
-          # vendored bundle it imports) — a marketplace install has no parent repo
-          # to reach into.
-          test -x cursor/hooks/session-sync.sh || { echo "::error::cursor session-sync hook not executable"; exit 1; }
-          # One wrapper serves every lifecycle event, with the event as its argument — so
-          # every registered command must actually point at it.
-          for ev in sessionEnd sessionStart; do
-            jq -e --arg ev "$ev" '[.hooks[$ev][].command] | any(contains("hooks/session-sync.sh"))' \
-              cursor/hooks/hooks.json >/dev/null \
-              || { echo "::error::cursor hooks.$ev must call hooks/session-sync.sh"; exit 1; }
-          done
-          for f in bonez-session-sync.mjs vendor/agent-import.bundle.mjs; do
-            test -f "cursor/bin/$f" || { echo "::error::cursor/bin/$f missing"; exit 1; }
-            cmp -s "bin/$f" "cursor/bin/$f" || {
-              echo "::error::cursor/bin/$f has drifted from bin/$f — re-copy it (cp bin/$f cursor/bin/$f)."; exit 1; }
-          done
-          jq -e '.hooks.sessionEnd | length >= 1' cursor/hooks/hooks.json >/dev/null \
-            || { echo "::error::cursor/hooks/hooks.json does not register a sessionEnd hook — no session capture"; exit 1; }
-          # sessionStart is NOT optional on the Cursor leg. Cursor 3.18.25 tears down
-          # shell-exec before running sessionEnd hooks on window_close ("MainThreadShellExec
-          # not initialized"), so quitting the app captures nothing. The start-side catch-up
-          # is what makes capture survive that — losing it silently halves the feature.
-          jq -e '.hooks.sessionStart | length >= 1' cursor/hooks/hooks.json >/dev/null \
-            || { echo "::error::cursor/hooks/hooks.json does not register a sessionStart hook — capture will not survive window_close"; exit 1; }
-          for ev in sessionEnd sessionStart; do
-            jq -e --arg ev "$ev" '[.hooks[$ev][].command] | any(contains("hooks/session-sync.sh"))' \
-              cursor/hooks/hooks.json >/dev/null \
-              || { echo "::error::cursor hooks.$ev must call hooks/session-sync.sh"; exit 1; }
-          done
-
-          # Prove the wrapper resolves the .mjs from ITS OWN directory rather than
-          # the checkout it was authored in. BONEZ_NODE stands in for node and just
-          # records the path it was handed; the wrapper discards stdout, so the
-          # stub writes to a file instead of printing.
-          probe="$(mktemp -d)"
-          printf '#!/usr/bin/env bash\necho "$1" > %s/resolved\n' "$probe" > "$probe/fake-node"
-          chmod +x "$probe/fake-node"
-          ( cd "$standalone" && printf '%s' '{"hook_event_name":"sessionEnd","conversation_id":"x"}' \
-              | BONEZ_NODE="$probe/fake-node" ./hooks/session-sync.sh )
-          resolved="$(cat "$probe/resolved" 2>/dev/null || true)"
-          case "$resolved" in
-            "$standalone"/*/bonez-session-sync.mjs|"$standalone"/bin/bonez-session-sync.mjs) ;;
-            *) echo "::error::session-sync hook resolved to '$resolved', not the standalone copy at $standalone/bin/"; exit 1 ;;
-          esac
-          test -f "$resolved" || { echo "::error::session-sync hook pointed at a nonexistent file: $resolved"; exit 1; }
-          echo "ok: session capture is self-contained in a standalone plugin copy"
-
-          # Branding. The Cursor manifest's `logo` is plugin-relative, so the
-          # asset has to live INSIDE the plugin or the marketplace card renders
-          # blank — the same self-containment trap as the gate.
-          logo="$(jq -r '.logo // empty' cursor/.cursor-plugin/plugin.json)"
-          test -n "$logo" || { echo "::error::cursor plugin.json has no logo"; exit 1; }
-          test -f "cursor/$logo" || { echo "::error::cursor/$logo missing"; exit 1; }
-          cmp -s assets/logo.svg "cursor/$logo" || {
-            echo "::error::cursor/$logo has drifted from assets/logo.svg"; exit 1; }
-          python3 -c "import xml.dom.minidom,sys; xml.dom.minidom.parse(sys.argv[1])" "cursor/$logo"
-          # A logo with a fixed width/height renders at THAT size in a marketplace
-          # card sized for ~128 and reads as missing. Every logo that actually
-          # renders (cursor/plugin-template, published plugins) ships viewBox only.
-          if grep -qE '<svg[^>]*\b(width|height)=' "cursor/$logo"; then
-            echo "::error::cursor/$logo pins width/height — ship viewBox only or the card renders it tiny."
-            exit 1
-          fi
-          vb="$(sed -n 's/.*viewBox="0 0 \([0-9.]*\) \([0-9.]*\)".*/\1 \2/p' "cursor/$logo" | head -1)"
-          test -n "$vb" || { echo "::error::cursor/$logo has no 0-origin viewBox"; exit 1; }
-          [ "${vb% *}" = "${vb#* }" ] || {
-            echo "::error::cursor/$logo viewBox is not square ($vb) — a marketplace card will letterbox it"; exit 1; }
-
-          # The marketplace CARD reads its logo from the marketplace ENTRY, not from
-          # the plugin manifest — declaring it only in plugin.json leaves a generic
-          # package placeholder in the listing (observed 2026-09-01; gitroomhq/postiz-agent
-          # sets it in both). And since the entry's `source` is ./cursor, a relative
-          # logo path could plausibly resolve from EITHER the marketplace root or the
-          # plugin source, so the asset must exist at both and be identical.
-          mlogo="$(jq -r '.plugins[] | select(.name=="bonez") | .logo // empty' .cursor-plugin/marketplace.json)"
-          test -n "$mlogo" || { echo "::error::marketplace entry has no logo — the card will show a placeholder"; exit 1; }
-          test -f "$mlogo" || { echo "::error::$mlogo missing (marketplace-root relative)"; exit 1; }
-          test -f "cursor/$mlogo" || { echo "::error::cursor/$mlogo missing (plugin-source relative)"; exit 1; }
-          cmp -s "$mlogo" "cursor/$mlogo" || { echo "::error::the two logo copies differ"; exit 1; }
-          echo "ok: marketplace entry logo resolves from both roots"
-
-          # OAuth is pinned to the Bonez CLI application rather than left to dynamic
-          # registration. DCR creates THIRD-PARTY clients, which an Auth0 tenant caps;
-          # past the cap a registration returns 403 "reached the limit of entities of
-          # this type", and Cursor then shows an Authenticate button that does nothing
-          # at all. Pinning a first-party client avoids the cap entirely.
-          jq -e '.mcpServers.bonez.auth.CLIENT_ID | type == "string" and length > 0' cursor/mcp.json >/dev/null \
-            || { echo "::error::cursor/mcp.json needs auth.CLIENT_ID (pinned first-party client, not DCR)"; exit 1; }
-          # The url must also be literal: Cursor expands neither ${VAR} nor ~, and the
-          # Claude leg's .mcp.json uses ${BONEZ_MCP_URL:-...} which would leave no
-          # reachable server here at all.
-          url="$(jq -r '.mcpServers.bonez.url' cursor/mcp.json)"
-          case "$url" in
-            https://*) ;;
-            *) echo "::error::cursor/mcp.json url must be a literal https URL, got: $url"; exit 1 ;;
-          esac
-          case "$url" in
-            *'${'*|*'~'*) echo "::error::cursor/mcp.json url contains shell/tilde syntax Cursor will not expand: $url"; exit 1 ;;
-          esac
-          echo "ok: cursor mcp url is literal and OAuth client pinned"
-
-          # The MCP registry takes icons by HTTPS URL, not a repo path, so the
-          # only thing CI can assert is that they are well-formed and themed.
-          jq -e '.icons | length >= 1' server.json >/dev/null || { echo "::error::server.json has no icons"; exit 1; }
-          jq -e '(.icons | map(select(.src | startswith("https://"))) | length) == (.icons | length)' server.json >/dev/null \
-            || { echo "::error::server.json icons must all be https"; exit 1; }
-          echo "ok: logo present in plugin, icons declared for the registry"
-
-          for f in cursor/commands/*.md; do
-            head -1 "$f" | grep -qx -- '---' || { echo "::error::$f missing frontmatter"; exit 1; }
-            grep -q '^description:' "$f" || { echo "::error::$f missing description"; exit 1; }
-          done
-          echo "ok: cursor plugin structure, versions, and hook resolution"
-
       - name: Skill frontmatter sanity
         run: |
           set -euo pipefail
-          for f in skills/*/SKILL.md codex/skills/new-plugin/SKILL.md; do
+          for f in skills/*/SKILL.md; do
             head -1 "$f" | grep -qx -- '---' || { echo "::error::$f missing frontmatter"; exit 1; }
             grep -q '^name:' "$f" || { echo "::error::$f missing name"; exit 1; }
             grep -q '^description:' "$f" || { echo "::error::$f missing description"; exit 1; }
             echo "ok: $f"
           done
 
-      - name: claude-directory/ is the generated directory variant, and only that
+      - name: The MCP registry entry has https icons
         run: |
           set -euo pipefail
-          # claude-directory/ is what Anthropic's plugin directory reads (portal "Plugin path").
-          # It must equal the generator's output, and hold nothing the directory refuses from a
-          # non-Verified publisher: no hooks, no bin/, no userConfig, no scripts, only allowed file types.
-          node scripts/build-directory-plugin.mjs
-          git diff --exit-code claude-directory || {
-            echo "::error::claude-directory/ is stale — run node scripts/build-directory-plugin.mjs and commit the result."; exit 1; }
-          test -z "$(git ls-files --others --exclude-standard claude-directory)" || {
-            echo "::error::the generator produced files that are not committed"; exit 1; }
-          for d in hooks bin scripts; do
-            test ! -e "claude-directory/$d" || { echo "::error::claude-directory/$d must not exist"; exit 1; }
-          done
-          jq -e 'has("userConfig") | not' claude-directory/.claude-plugin/plugin.json >/dev/null \
-            || { echo "::error::claude-directory plugin.json must not declare userConfig"; exit 1; }
-          jq -e '.mcpServers.bonez.url == "https://gateway.bonez.io/mcp"' claude-directory/.mcp.json >/dev/null \
-            || { echo "::error::claude-directory .mcp.json must use the fixed https URL"; exit 1; }
-          bad="$(find claude-directory -type f | grep -vE '(/LICENSE|\.(md|txt|json|ya?ml|png|jpe?g|gif|webp))$' || true)"
-          test -z "$bad" || { echo "::error::file types the directory does not accept:"; echo "$bad"; exit 1; }
-          echo "ok: claude-directory is generated and directory-safe"
-
-      - name: cursor-directory is generated and marketplace-safe
-        run: |
-          set -euo pipefail
-          # The Cursor Marketplace reviews markdown and skills by hand: no hooks, bin/, scripts, no variables.
-          node scripts/build-cursor-directory.mjs
-          git diff --exit-code cursor-directory || {
-            echo "::error::cursor-directory/ is stale — run node scripts/build-cursor-directory.mjs and commit the result."; exit 1; }
-          test -z "$(git ls-files --others --exclude-standard cursor-directory)" || {
-            echo "::error::the generator produced files that are not committed"; exit 1; }
-          for d in hooks bin scripts; do
-            test ! -e "cursor-directory/$d" || { echo "::error::cursor-directory/$d must not exist"; exit 1; }
-          done
-          jq -e 'has("variables") | not' cursor-directory/.cursor-plugin/plugin.json >/dev/null \
-            || { echo "::error::cursor-directory plugin.json must not declare variables"; exit 1; }
-          jq -e '.mcpServers.bonez.url == "https://gateway.bonez.io/mcp"' cursor-directory/mcp.json >/dev/null \
-            || { echo "::error::cursor-directory mcp.json must use the fixed https URL"; exit 1; }
-          jq -e '.plugins[0].source == "cursor-directory"' .cursor-plugin/marketplace.json >/dev/null \
-            || { echo "::error::.cursor-plugin/marketplace.json must point at cursor-directory"; exit 1; }
-          echo "ok: cursor-directory is generated and marketplace-safe"
+          jq -e '.icons | length >= 1' server.json >/dev/null || { echo "::error::server.json has no icons"; exit 1; }
+          jq -e '(.icons | map(select(.src | startswith("https://"))) | length) == (.icons | length)' server.json >/dev/null \
+            || { echo "::error::server.json icons must all be https"; exit 1; }
 
   openai-package:
     runs-on: ubuntu-latest
@@ -420,18 +158,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build and inspect the portable OpenAI upload
+      - name: Zip plugins/openai-directory as bonez/ and inspect the archive
         run: |
           set -euo pipefail
           python -m pip install 'PyYAML>=6,<7' 'Pillow>=11,<13'
+          node scripts/build-plugins.mjs --check
           package_dir="$(mktemp -d)"
-          node scripts/build-openai-plugin.mjs "$package_dir/bonez"
-          python -m zipfile -c "$package_dir/bonez.zip" "$package_dir/bonez"
+          cp -R plugins/openai-directory "$package_dir/bonez"
+          (cd "$package_dir" && python -m zipfile -c bonez.zip bonez)
           python scripts/validate-openai-plugin.py "$package_dir/bonez.zip" --require-review-materials
 
   # The same node tests on Windows, where the plugin's users are (Claude Code, Codex and Cursor on
   # Windows 11). A Windows runner defaults to core.autocrlf=true, so this also proves .gitattributes
-  # keeps the checkout LF. The write gate runs under Git Bash, the shell Claude Code uses for hooks.
+  # keeps the checkout LF (and the generated files byte-identical to the build). The write gate runs under Git
+  # Bash, the shell Claude Code uses for hooks.
   windows:
     runs-on: windows-latest
     steps:
@@ -446,8 +186,11 @@ jobs:
         with:
           bun-version: "1.3.14"
 
+      - name: Generated plugins match the build on Windows too
+        run: node scripts/build-plugins.mjs --check
+
       - name: Tree hash on the shared vectors, push CLI against a fake gateway, Windows paths
-        run: node --test tests/plugin_tree.test.mjs tests/windows_portability.test.mjs tests/package_hash.test.mjs tests/plugin_push.test.mjs tests/plugin_signin.test.mjs tests/fake_plugin_server.test.mjs tests/legs.test.mjs tests/recall_args.test.mjs tests/codex_approval.test.mjs tests/client_id.test.mjs tests/public_hygiene.test.mjs
+        run: node --test tests/plugin_tree.test.mjs tests/windows_portability.test.mjs tests/package_hash.test.mjs tests/plugin_push.test.mjs tests/plugin_signin.test.mjs tests/fake_plugin_server.test.mjs tests/legs.test.mjs tests/plugins_build.test.mjs tests/recall_args.test.mjs tests/codex_approval.test.mjs tests/client_id.test.mjs tests/public_hygiene.test.mjs tests/skills.test.mjs
 
       - name: Push smoke test (fake gateway and sign-in on 127.0.0.1)
         run: node tests/lib/push-smoke.mjs

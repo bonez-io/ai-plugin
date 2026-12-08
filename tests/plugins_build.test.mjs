@@ -1,0 +1,339 @@
+// The generated plugin packages (plugins/*): they equal what scripts/build-plugins.mjs builds from the sources, carry one
+// version, hold what each build should hold and nothing the directories refuse.
+//
+// Offline and dependency-free (Node's built-in runner).
+// Run: node --test tests/plugins_build.test.mjs   (or ./tests/test_plugins.sh)
+import { test, describe } from "node:test"
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join, posix, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { ALLOWED_EXTENSIONS, checkDirectoryFiles, listFiles, LOCAL_ONLY_TEXT } from "../scripts/lib/directory-rules.mjs"
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
+const read = (...p) => readFileSync(join(REPO, ...p), "utf8")
+const json = (...p) => JSON.parse(read(...p))
+const VERSION = json("package.json").version
+const PLUGINS = ["claude", "claude-directory", "codex", "openai-directory", "cursor", "cursor-directory"]
+const FULL = ["claude", "codex", "cursor"]
+const DIRECTORY = ["claude-directory", "cursor-directory", "openai-directory"]
+const meta = json("scripts/plugin/meta.json")
+const tools = json("scripts/plugin/public-tools.json").tools
+
+const scratch = []
+process.on("exit", () => scratch.forEach((d) => rmSync(d, { recursive: true, force: true })))
+const fresh = (prefix) => { const d = mkdtempSync(join(tmpdir(), `bonez-${prefix}-`)); scratch.push(d); return d }
+const filesIn = (dir) => listFiles(join(REPO, "plugins", dir)).map((f) => f.path)
+
+describe("the generated tree is what the build makes", () => {
+  test("node scripts/build-plugins.mjs --check finds nothing stale, missing or extra", () => {
+    const r = spawnSync(process.execPath, [join(REPO, "scripts/build-plugins.mjs"), "--check"], { encoding: "utf8" })
+    assert.equal(r.status, 0, r.stderr + r.stdout)
+  })
+
+  test("the hand-copied legs are gone", () => {
+    for (const old of ["codex", "cursor", "claude-directory", "cursor-directory", "openai-submission", ".mcp.json", ".claude-plugin/plugin.json"]) {
+      assert.ok(!existsSync(join(REPO, old)), `${old} must not exist: it is generated under plugins/`)
+    }
+    assert.deepEqual(readdirSync(join(REPO, "plugins")).sort(), [...PLUGINS].sort())
+  })
+
+  test("a build into another folder is the same bytes (nothing depends on where it runs)", () => {
+    const out = fresh("build-out")
+    const r = spawnSync(process.execPath, [join(REPO, "scripts/build-plugins.mjs"), "--out", out], { encoding: "utf8" })
+    assert.equal(r.status, 0, r.stderr)
+    for (const plugin of PLUGINS) assert.deepEqual(listFiles(join(out, "plugins", plugin)), listFiles(join(REPO, "plugins", plugin)))
+  })
+})
+
+describe("one version, everywhere", () => {
+  const manifests = {
+    "plugins/claude/.claude-plugin/plugin.json": (m) => m.version,
+    "plugins/claude-directory/.claude-plugin/plugin.json": (m) => m.version,
+    "plugins/codex/plugin.json": (m) => m.version,
+    "plugins/codex/.codex-plugin/plugin.json": (m) => m.version,
+    "plugins/openai-directory/plugin.json": (m) => m.version,
+    "plugins/cursor/.cursor-plugin/plugin.json": (m) => m.version,
+    "plugins/cursor-directory/.cursor-plugin/plugin.json": (m) => m.version,
+    ".claude-plugin/marketplace.json": (m) => m.plugins[0].version,
+    ".cursor-plugin/marketplace.json": (m) => [m.metadata.version, m.plugins[0].version].join(),
+    "server.json": (m) => m.version,
+  }
+  for (const [file, pick] of Object.entries(manifests)) {
+    test(`${file} is ${VERSION}`, () => {
+      const got = String(pick(json(file)))
+      assert.ok(got.split(",").every((v) => v === VERSION), `${file}: ${got}`)
+    })
+  }
+
+  // The gateway reads x-bonez-plugin-version to tell a user their plugin is behind.
+  const headers = [
+    ["plugins/claude/.mcp.json", (m) => m.mcpServers.bonez.headers],
+    ["plugins/claude-directory/.mcp.json", (m) => m.mcpServers.bonez.headers],
+    ["plugins/codex/.mcp.json", (m) => m.mcpServers.bonez.http_headers],
+    ["plugins/codex/mcp.json", (m) => m.mcpServers.bonez.headers],
+    ["plugins/cursor/mcp.json", (m) => m.mcpServers.bonez.headers],
+    ["plugins/cursor-directory/mcp.json", (m) => m.mcpServers.bonez.headers],
+  ]
+  for (const [file, pick] of headers) {
+    test(`${file} sends x-bonez-plugin-version ${VERSION}`, () => {
+      assert.equal(pick(json(file))["x-bonez-plugin-version"], VERSION)
+    })
+  }
+})
+
+describe("what each build holds", () => {
+  for (const plugin of FULL) {
+    test(`${plugin}: hooks and bin/ ship, with the executable bits`, () => {
+      const files = filesIn(plugin)
+      assert.ok(files.some((f) => f.startsWith("hooks/")), "hooks")
+      assert.ok(files.includes("bin/bonez-session-sync.mjs") && files.includes("bin/bonez-recall-hook.mjs"), "bin")
+      assert.ok(statSync(join(REPO, "plugins", plugin, "bin/bonez-session-sync.mjs")).mode & 0o100 || process.platform === "win32")
+    })
+    test(`${plugin}: a byte copy of bin/, so a marketplace install needs no repository`, () => {
+      for (const f of listFiles(join(REPO, "bin"))) assert.equal(read("plugins", plugin, "bin", f.path), read("bin", f.path), `${plugin}/bin/${f.path}`)
+    })
+  }
+
+  for (const plugin of DIRECTORY) {
+    test(`${plugin}: no hooks, no bin/, no scripts, no userConfig or variables`, () => {
+      for (const d of ["hooks", "bin", "scripts"]) assert.ok(!existsSync(join(REPO, "plugins", plugin, d)), `${plugin}/${d}`)
+      const manifest = ["plugin.json", ".claude-plugin/plugin.json", ".cursor-plugin/plugin.json"].map((f) => join("plugins", plugin, f)).find((f) => existsSync(join(REPO, f)))
+      const m = json(manifest)
+      assert.ok(!("userConfig" in m) && !("variables" in m) && !("hooks" in m))
+    })
+    test(`${plugin}: its text names nothing only a full build has`, () => {
+      for (const f of filesIn(plugin).filter((p) => /^(skills|commands|rules)\//.test(p) && p.endsWith(".md"))) {
+        const text = read("plugins", plugin, f)
+        for (const re of LOCAL_ONLY_TEXT) assert.doesNotMatch(text, re, `${plugin}/${f}`)
+      }
+    })
+    test(`${plugin}: the server is the fixed https address`, () => {
+      const file = ["mcp.json", ".mcp.json"].find((f) => existsSync(join(REPO, "plugins", plugin, f)))
+      const server = json("plugins", plugin, file).mcpServers.bonez
+      assert.equal(server.url, "https://gateway.bonez.io/mcp")
+    })
+  }
+
+  test("the full Claude build asks for the server URL; no directory build does", () => {
+    assert.equal(json("plugins/claude/.claude-plugin/plugin.json").userConfig.bonez_url.default, "https://gateway.bonez.io")
+    assert.equal(json("plugins/claude/.mcp.json").mcpServers.bonez.url, "${user_config.bonez_url}/mcp")
+  })
+
+  test("the setup command is in the full builds only", () => {
+    const names = { claude: "commands/setup.md", cursor: "commands/bonez-setup.md", codex: "prompts/setup.md" }
+    const source = existsSync(join(REPO, "commands/setup.md"))
+    for (const plugin of FULL) assert.equal(existsSync(join(REPO, "plugins", plugin, names[plugin])), source, `${plugin}`)
+    for (const plugin of DIRECTORY) assert.ok(!filesIn(plugin).some((f) => /(^|\/)(bonez-)?setup\.md$/.test(f)), plugin)
+  })
+
+  test("every build carries the same skills, byte for byte (the only text difference is where the plugin folder is named)", () => {
+    for (const plugin of ["claude", "codex", "cursor"]) {
+      const names = readdirSync(join(REPO, "plugins", plugin, "skills")).sort()
+      assert.deepEqual(names, readdirSync(join(REPO, "skills")).sort(), plugin)
+    }
+    for (const plugin of DIRECTORY) {
+      const dirSkills = readdirSync(join(REPO, "plugins", plugin, "skills"))
+      for (const s of dirSkills) assert.ok(existsSync(join(REPO, "skills", s, "SKILL.md")), `${plugin}/${s} has no source`)
+    }
+  })
+
+  test("a skill keeps its frontmatter name and description in every build", () => {
+    for (const plugin of PLUGINS) {
+      for (const s of readdirSync(join(REPO, "plugins", plugin, "skills"))) {
+        const text = read("plugins", plugin, "skills", s, "SKILL.md")
+        assert.match(text, new RegExp(`^---\\nname: ${s}\\n`), `${plugin}/${s}`)
+        assert.match(text, /^description: .+$/m, `${plugin}/${s}`)
+      }
+    }
+  })
+})
+
+describe("the directory rules", () => {
+  const file = (path, size = 10) => ({ path, size })
+  test("Anthropic's refusal of 7 December: CLAUDE.md, CLAUDE.local.md, AGENTS.md and files that share a name, in any case", () => {
+    for (const name of ["AGENTS.md", "agents.md", "commands/agents.md", "CLAUDE.md", "claude.md", "CLAUDE.local.md", "sub/Agents.MD", "agents.txt"]) {
+      assert.ok(checkDirectoryFiles([file(name)]).length > 0, name)
+    }
+    assert.deepEqual(checkDirectoryFiles([file("commands/loops.md"), file("skills/x/SKILL.md"), file("LICENSE.md"), file(".claude-plugin/plugin.json")]), [])
+  })
+  test("only Markdown, text, JSON, YAML and PNG, JPEG, GIF, WebP and ICO images", () => {
+    for (const ok of ["a.md", "a.txt", "a.json", "a.yaml", "a.yml", "a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.ico"]) assert.deepEqual(checkDirectoryFiles([file(ok)]), [], ok)
+    for (const bad of ["LICENSE", "a.sh", "a.mjs", "a.js", "a.ts", "a.py", "a.svg", "a.toml", "a.exe", "bin/tool", "a.lock"]) assert.ok(checkDirectoryFiles([file(bad)]).length > 0, bad)
+    assert.deepEqual(ALLOWED_EXTENSIONS.length, 11)
+  })
+  test("nothing under .claude/rules, no hooks, bin or scripts, files under 256 KiB, under 512 files", () => {
+    assert.ok(checkDirectoryFiles([file(".claude/rules/a.md")]).length > 0)
+    for (const d of ["hooks/hooks.json", "bin/x.json", "scripts/x.json"]) assert.ok(checkDirectoryFiles([file(d)]).length > 0, d)
+    assert.ok(checkDirectoryFiles([file("a.md", 256 * 1024)]).length > 0)
+    assert.deepEqual(checkDirectoryFiles([file("a.md", 256 * 1024 - 1)]), [])
+    assert.ok(checkDirectoryFiles(Array.from({ length: 512 }, (_, i) => file(`f${i}.md`))).length > 0)
+    assert.deepEqual(checkDirectoryFiles(Array.from({ length: 511 }, (_, i) => file(`f${i}.md`))), [])
+  })
+  test("plugins/claude-directory passes the checks as committed; the checker script agrees", () => {
+    assert.deepEqual(checkDirectoryFiles(listFiles(join(REPO, "plugins/claude-directory"))), [])
+    const r = spawnSync(process.execPath, [join(REPO, "scripts/check-directory-files.mjs")], { encoding: "utf8" })
+    assert.equal(r.status, 0, r.stderr)
+  })
+  test("the build refuses a directory text that names a hook, and says which file", () => {
+    const sandbox = fresh("refuse")
+    for (const dir of ["skills", "commands", "hooks", "bin", "scripts", "assets"]) cpSync(join(REPO, dir), join(sandbox, dir), { recursive: true })
+    for (const f of ["package.json", "server.json", "LICENSE"]) cpSync(join(REPO, f), join(sandbox, f))
+    const skill = readdirSync(join(sandbox, "skills")).find((d) => !["creating-a-plugin", "channel-subscribe"].includes(d))
+    const file = join(sandbox, "skills", skill, "SKILL.md")
+    writeFileSync(file, readFileSync(file, "utf8").replace(/\s*$/, "\n\nThis skill needs the plugin hook.\n"))
+    const r = spawnSync(process.execPath, [join(sandbox, "scripts/build-plugins.mjs")], { encoding: "utf8" })
+    assert.notEqual(r.status, 0)
+    assert.match(r.stderr, new RegExp(`skills/${skill}/SKILL\\.md`))
+    assert.ok(!existsSync(join(sandbox, "plugins")), "nothing is written when the build refuses")
+  })
+})
+
+describe("the public tool list the builds use", () => {
+  test("28 tools, unique, verb-first, plain names of at most 64 characters, each a read or a write", () => {
+    assert.equal(tools.length, 28)
+    assert.equal(new Set(tools.map((t) => t.name)).size, 28)
+    for (const t of tools) {
+      assert.match(t.name, /^(search|get|query|recall|save|close|list|create|update|run|retire|start|send_to|stop|decide)_[a-z_]+$/, t.name)
+      assert.ok(t.name.length <= 64)
+      assert.equal(typeof t.readOnly, "boolean")
+      assert.equal(typeof t.destructive, "boolean")
+      assert.equal(typeof t.openWorld, "boolean")
+      assert.ok(!(t.readOnly && t.destructive), `${t.name} cannot both read only and destroy`)
+    }
+  })
+})
+
+describe("Claude Code", () => {
+  test("the marketplace is named bonez and serves the full build", () => {
+    const m = json(".claude-plugin/marketplace.json")
+    assert.equal(m.name, "bonez")
+    assert.equal(m.plugins[0].name, "bonez")
+    assert.equal(m.plugins[0].source, "./plugins/claude")
+    assert.ok(existsSync(join(REPO, "plugins/claude/.claude-plugin/plugin.json")))
+  })
+  test("the hook commands point into the plugin and exist", () => {
+    const hooks = json("plugins/claude/hooks/hooks.json").hooks
+    for (const command of Object.values(hooks).flatMap((g) => g.flatMap((e) => e.hooks.map((h) => h.command)))) {
+      const m = command.match(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"]+)"/)
+      assert.ok(m && existsSync(join(REPO, "plugins/claude", m[1])), command)
+    }
+  })
+  test("claude plugin validate --strict passes on the marketplace and both Claude packages (when claude is installed)", (t) => {
+    const probe = spawnSync("claude", ["--version"], { encoding: "utf8" })
+    if (probe.error || probe.status !== 0) return t.skip("claude is not installed; CI runs this")
+    for (const target of [".", "plugins/claude", "plugins/claude-directory"]) {
+      const args = ["plugin", "validate", join(REPO, target), "--strict"]
+      if (target === "plugins/claude-directory") args.push("--profile", "directory")
+      const r = spawnSync("claude", args, { encoding: "utf8" })
+      assert.equal(r.status, 0, `${target}\n${r.stdout}${r.stderr}`)
+    }
+  })
+})
+
+describe("Codex", () => {
+  const mcp = () => json("plugins/codex/.mcp.json").mcpServers.bonez
+  test("every tool that is not read-only asks first, and no read does", () => {
+    const asks = Object.keys(mcp().tools).sort()
+    assert.deepEqual(asks, tools.filter((t) => !t.readOnly).map((t) => t.name).sort())
+    for (const t of Object.values(mcp().tools)) assert.equal(t.approval_mode, "prompt")
+  })
+  test("the portable manifest, the compatibility manifest and both MCP files name the same server and client", () => {
+    const portable = json("plugins/codex/plugin.json")
+    assert.equal(portable.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json")
+    assert.equal(portable.extensions["com.openai"].hooks, "./hooks/hooks.json")
+    assert.ok(existsSync(join(REPO, "plugins/codex/hooks/hooks.json")))
+    const legacy = json("plugins/codex/.codex-plugin/plugin.json")
+    assert.equal(legacy.mcpServers, "./.mcp.json")
+    assert.equal(legacy.skills, "./skills/")
+    const portableMcp = json("plugins/codex/mcp.json").mcpServers.bonez
+    assert.equal(portableMcp.type, "streamable-http")
+    assert.equal(portableMcp.url, mcp().url)
+    assert.equal(portableMcp.extensions["com.openai"].auth.client.clientId, mcp().oauth.client_id)
+  })
+  test("the marketplace entry points at the Codex build", () => {
+    const m = json(".agents/plugins/marketplace.json")
+    assert.equal(m.name, "bonez")
+    assert.equal(m.plugins[0].source.path, "./plugins/codex")
+  })
+  test("the hook commands name an existing bin/ script", () => {
+    const hooks = json("plugins/codex/hooks/hooks.json").hooks
+    for (const h of Object.values(hooks).flatMap((g) => g.flatMap((e) => e.hooks)).filter((h) => h.type === "command")) {
+      const m = h.command.match(/bin\/[a-z-]+\.mjs/)
+      assert.ok(m && existsSync(join(REPO, "plugins/codex", m[0])), h.command)
+    }
+  })
+})
+
+describe("OpenAI directory", () => {
+  const dir = join("plugins", "openai-directory")
+  test("portable manifest with the listing, OAuth by dynamic registration, no custom headers, no hooks", () => {
+    const m = json(dir, "plugin.json")
+    assert.equal(m.name, "bonez")
+    assert.equal(m.extensions["com.openai"].review.test_cases.positive.length, 5)
+    assert.equal(m.extensions["com.openai"].review.test_cases.negative.length, 3)
+    const server = json(dir, "mcp.json").mcpServers.bonez
+    assert.equal(server.headers, undefined)
+    assert.deepEqual(server.extensions["com.openai"].auth.client, { mode: "dcr" })
+    assert.ok(!existsSync(join(REPO, dir, "hooks")))
+  })
+  test("the review cases name only tools of the public list", () => {
+    const names = new Set(tools.map((t) => t.name))
+    const cases = json(dir, "plugin.json").extensions["com.openai"].review.test_cases.positive
+    for (const c of cases) for (const n of c.tools_triggered.split(",").map((s) => s.trim())) assert.ok(names.has(n), `${n} is not a public tool`)
+  })
+})
+
+describe("Cursor", () => {
+  test("hooks.json carries the schema version (without it Cursor ignores the file and no hook runs)", () => {
+    assert.equal(json("plugins/cursor/hooks/hooks.json").version, 1)
+  })
+  test("the marketplace entry resolves to the Cursor build and its logo exists at the marketplace root and in the plugin", () => {
+    const m = json(".cursor-plugin/marketplace.json")
+    const entry = m.plugins[0]
+    assert.equal(entry.source, "plugins/cursor")
+    assert.ok(existsSync(join(REPO, entry.source, ".cursor-plugin/plugin.json")))
+    assert.ok(existsSync(join(REPO, entry.logo)), "marketplace-root relative logo")
+    assert.ok(existsSync(join(REPO, entry.source, entry.logo)), "plugin-relative logo")
+    assert.equal(read(entry.logo), read(entry.source, entry.logo))
+  })
+  test("the logo is square and has a viewBox only (a fixed width or height renders tiny in a marketplace card)", () => {
+    const svg = read("plugins/cursor/assets/logo.svg")
+    assert.doesNotMatch(svg, /<svg[^>]*\b(width|height)=/)
+    const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/)
+    assert.ok(vb && vb[1] === vb[2])
+  })
+  for (const plugin of ["cursor", "cursor-directory"]) {
+    test(`${plugin}/mcp.json: a literal https url (Cursor expands no variables) and the OAuth client pinned (dynamic registration is capped)`, () => {
+      const s = json("plugins", plugin, "mcp.json").mcpServers.bonez
+      assert.match(s.url, /^https:\/\/[^$~]+$/)
+      assert.equal(s.auth.CLIENT_ID, meta.oauthClientId)
+    })
+  }
+  test("the hook runs from a copy of the plugin placed elsewhere (a marketplace install has no repository behind it)", (t) => {
+    if (process.platform === "win32") return t.skip("bash gate: covered by tests/test_gate.sh under Git Bash")
+    const copy = join(fresh("cursor-copy"), "bonez")
+    cpSync(join(REPO, "plugins/cursor"), copy, { recursive: true })
+    // Whichever write tool the gate guards (its source is hooks/gate-write.sh): the old name or the public one.
+    const asked = ["memory_save", "save_memory"].map((tool_name) => spawnSync("bash", [join(copy, "hooks/gate-write.sh")], {
+      cwd: copy, encoding: "utf8", env: { PATH: process.env.PATH },
+      input: JSON.stringify({ hook_event_name: "beforeMCPExecution", tool_name, tool_input: "{}", url: "https://gateway.bonez.io/mcp" }),
+    })).filter((out) => out.status === 0 && /"permission":"ask"/.test(out.stdout))
+    assert.ok(asked.length > 0, "the gate did not fire from a standalone copy")
+    // The session wrapper resolves bonez-session-sync.mjs from its own folder.
+    const probe = fresh("cursor-probe")
+    spawnSync("bash", ["-c", `printf '#!/usr/bin/env bash\\necho "$1" > ${probe}/resolved\\n' > ${probe}/fake-node && chmod +x ${probe}/fake-node`])
+    spawnSync("bash", [join(copy, "hooks/session-sync.sh"), "session-end"], {
+      cwd: copy, input: JSON.stringify({ hook_event_name: "sessionEnd", conversation_id: "x" }), env: { PATH: process.env.PATH, BONEZ_NODE: join(probe, "fake-node") },
+    })
+    assert.equal(resolve(readFileSync(join(probe, "resolved"), "utf8").trim()), join(copy, "bin/bonez-session-sync.mjs"))
+  })
+  test("commands carry a description, and the cursor build names them bonez-<name>", () => {
+    for (const f of filesIn("cursor").filter((p) => p.startsWith("commands/"))) {
+      assert.match(posix.basename(f), /^bonez-[a-z-]+\.md$/)
+      assert.match(read("plugins/cursor", f), /^---\ndescription: .+\n---\n/)
+    }
+  })
+})

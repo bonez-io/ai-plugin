@@ -1,0 +1,14 @@
+---
+description: What Bonez holds for this workspace and when its tools help
+alwaysApply: true
+---
+
+Bonez is connected to this workspace. Its MCP server holds the team's System Model (code, tickets, PRs, docs and people and how they connect), the memories and rules the team saved, loops and agents, and the team's skills.
+
+- Starting a task, or opening files in a repository: `recall_memories` with the repo and the task in one sentence (or file refs) returns what the team saved about it.
+- The user teaches something or corrects you ("remember", "from now on", "we always/never"): offer to save it with `save_memory`, and save only after the person agrees.
+- Who owns something, why it was built, whether it was done before, what changed: `search_system_model` and `get_system_model_record`; `query_system_model` for relationships.
+- Work that repeats ("every morning", "whenever a PR opens"): offer a loop; `create_loop` only after the person agrees.
+- Reviewing code or a pull request: `recall_memories` for the changed files returns the team's rules.
+
+Cite a source as [label](~handle) using handles that appeared in a tool result.

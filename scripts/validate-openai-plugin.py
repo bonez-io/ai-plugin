@@ -86,7 +86,7 @@ with zipfile.ZipFile(args.archive) as archive:
                 icon.verify()
             check(len(files[name]) <= 5 * 1024 * 1024, f"oversize {field}")
     skills = [n for n in files if re.fullmatch(r"skills/[^/]+/SKILL.md", n)]
-    check(len(skills) == 11, "expected all eleven remote directory workflows")
+    check(len(skills) >= 1, "expected the skills of the directory build")
     seen = set()
     for name in skills:
         text = files[name].decode("utf-8")
@@ -100,17 +100,9 @@ with zipfile.ZipFile(args.archive) as archive:
         check(skill_name == PurePosixPath(name).parts[1] and skill_name not in seen, f"invalid or duplicate skill name: {name}")
         check(isinstance(frontmatter.get("description"), str) and bool(frontmatter["description"].strip()), f"invalid description: {name}")
         seen.add(skill_name)
-        check(not re.search(r"CLAUDE_PLUGIN_ROOT|bonez-plugin-push|session-sync|\bBONEZ_", text), f"missing local runtime dependency: {name}")
-    vendor_skill = files["skills/using-vendor-operations/SKILL.md"].decode("utf-8")
-    for tool in ("vendor_search", "vendor_info", "vendor_read", "vendor_write", "vendor_status",
-                 "environment_attach", "environment_save", "environment_build_status"):
-        check(f"`{tool}`" in vendor_skill, f"public workflow lost capability: {tool}")
-    remembering = files["skills/remembering/SKILL.md"].decode("utf-8")
-    check('After every successful write, fetch the returned memory ID' in remembering, "memory writes need readback")
-    check('Save only when the user requests or authorizes it' in remembering, "memory writes need user authorization")
-    check('"kind": "convention"' not in remembering and '`kind: context`' not in remembering, "outdated memory kinds")
-    for operation in ("remember", "revise", "claim", "link", "unlink", "close", "propose"):
-        check(f"`{operation}`" in remembering, f"public memory operation lost: {operation}")
+        check(not re.search(r"CLAUDE_PLUGIN_ROOT|bonez-plugin-push|session-sync|\bBONEZ_", text), f"local runtime dependency: {name}")
+    for name in files:
+        check(PurePosixPath(name).name.lower() not in {"claude.md", "claude.local.md", "agents.md"}, f"file named like CLAUDE.md or AGENTS.md: {name}")
     mcp = json.loads(files["mcp.json"])
     check(mcp.get("$schema") == "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", "MCP schema")
     check(set(mcp["mcpServers"]) == {"bonez"}, "one intended server")

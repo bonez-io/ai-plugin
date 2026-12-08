@@ -1,42 +1,27 @@
-// The hand-copied Codex and Cursor legs: byte copies of the hash and push tools, and the capture and memory
-// hooks that a leg copied on its own must still run.
+// The hooks of the full builds (plugins/claude, plugins/codex, plugins/cursor), run the way each harness runs them.
+// Everything about what the builds hold (file sets, versions, manifests, directory rules) is in tests/plugins_build.test.mjs.
 //
 // Offline and dependency-free (Node's built-in runner).
 // Run: node --test tests/legs.test.mjs   (or ./tests/test_legs.sh)
 import { test, describe } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
-const LEGS = { cursor: {}, codex: {} }
-// The tools every leg ships, as bin/ paths (the push tool's helpers included: net, sign-in, its client id, MCP call).
-const TOOLS = ["bonez-package-hash.mjs", "bonez-plugin-push.mjs", "lib/plugin-tree.mjs", "lib/net.mjs", "lib/signin.mjs", "lib/client-id.mjs", "lib/mcp.mjs"]
-
-
-describe("the hash and push tools are byte copies in every leg", () => {
-  for (const leg of Object.keys(LEGS)) {
-    for (const tool of TOOLS) {
-      test(`${leg}/bin/${tool} is bin/${tool}`, () => {
-        assert.ok(existsSync(join(REPO, leg, "bin", tool)), `${leg}/bin/${tool} is missing: cp bin/${tool} ${leg}/bin/${tool}`)
-        assert.equal(read(leg, "bin", tool), read("bin", tool), `${leg}/bin/${tool} has drifted from bin/${tool}: re-copy it`)
-      })
-    }
-  }
-})
 
 describe("standalone capture and memory hooks", () => {
-  for (const leg of ["codex", "cursor"]) {
+  for (const leg of ["plugins/codex", "plugins/cursor"]) {
     for (const file of ["bin/bonez-session-sync.mjs", "bin/vendor/agent-import.bundle.mjs", "bin/bonez-recall-hook.mjs", "bin/bonez-channel-listen.mjs", "bin/lib/system-model.mjs"]) {
       test(leg + " ships " + file, () => assert.equal(read(leg, file), read(file)))
     }
   }
 
-  for (const [leg, dir] of [["claude", ""], ["codex", "codex"], ["cursor", "cursor"]]) {
+  for (const [leg, dir] of [["claude", "plugins/claude"], ["codex", "plugins/codex"], ["cursor", "plugins/cursor"]]) {
     test(leg + " registered hook returns recall context and ignores unrelated tools", () => {
       const root = join(REPO, dir)
       const hooks = JSON.parse(read(dir, "hooks/hooks.json")).hooks
@@ -65,6 +50,11 @@ describe("standalone capture and memory hooks", () => {
       if (leg === "claude") {
         assert.ok(hooks.SessionStart.every(group => group.hooks.every(hook => hook.type !== "mcp_tool")),
           "Opening an idle host must not perform a System Model read")
+      }
+      if (leg === "codex") {
+        // Codex has no mcp_tool seed any more: the command hook (bonez-recall-hook.mjs) gives the session-start
+        // context, over the computer credential, the same as every other SessionStart command on this leg.
+        assert.ok(hooks.SessionStart.flatMap(group => group.hooks).every(hook => hook.type !== "mcp_tool"))
       }
       if (leg === "claude") {
         const scratch = mkdtempSync(join(tmpdir(), "bonez-file-hook-"))
@@ -99,13 +89,13 @@ describe("the session seed, over each harness's own sign-in", () => {
     // Claude Code honours `once` only in skill frontmatter, and `if` only on tool events
     // (code.claude.com/docs/en/hooks, "Common fields"), so an mcp_tool UserPromptSubmit hook runs, and blocks,
     // on every prompt. No hook of any kind calls a Bonez tool.
-    const hooks = JSON.parse(read("", "hooks/hooks.json")).hooks
+    const hooks = JSON.parse(read("plugins/claude", "hooks/hooks.json")).hooks
     const all = Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks))
     assert.deepEqual(all.filter((h) => h.type !== "command"), [])
     assert.ok(all.every((h) => !("once" in h)), "`once` is ignored in a plugin's hooks.json")
     const start = hooks.SessionStart.flatMap((g) => g.hooks).find((h) => /recall-hook/.test(h.command)).command
     const out = spawnSync("bash", ["-c", start], {
-      cwd: REPO, encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: REPO },
+      cwd: join(REPO, "plugins/claude"), encoding: "utf8", env: { ...process.env, CLAUDE_PLUGIN_ROOT: join(REPO, "plugins/claude") },
       input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s-1" }),
     })
     // Nothing adds a seed in Claude Code, so the context never points at one (tests/recall_args.test.mjs has the arguments).
@@ -118,22 +108,24 @@ describe("the session seed, over each harness's own sign-in", () => {
   // "Matcher patterns" and "MCP tool hooks"), so a prompt hook would block every prompt. The recall hook's own
   // session-start recall, on the computer credential, is the seed: Codex's own sign-in is not used for one.
   test("Codex has no mcp_tool seed; a bounded command hook gives the session-start and prompt context", () => {
-    const hooks = JSON.parse(read("codex", "hooks/hooks.json")).hooks
+    const hooks = JSON.parse(read("plugins/codex", "hooks/hooks.json")).hooks
     assert.match(hooks.UserPromptSubmit[0].hooks[0].commandWindows, /bonez-recall-hook\.mjs.*codex/)
     assert.deepEqual(Object.values(hooks).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.type === "mcp_tool"), [])
-    assert.ok(JSON.parse(read("codex", ".mcp.json")).mcpServers.bonez)
+    assert.ok(JSON.parse(read("plugins/codex", ".mcp.json")).mcpServers.bonez)
     assert.ok(hooks.SessionStart.flatMap((g) => g.hooks).some((h) => /bonez-recall-hook\.mjs.*codex/.test(h.command)))
     assert.ok(hooks.SessionStart[0].hooks.every((h) => h.type === "command"))
   })
 
   test("Cursor has no prompt hook; its session-start context and its rule ask the agent to call recall_memories", () => {
-    const hooks = JSON.parse(read("cursor", "hooks/hooks.json")).hooks
+    const hooks = JSON.parse(read("plugins/cursor", "hooks/hooks.json")).hooks
     assert.equal(hooks.beforeSubmitPrompt, undefined, "beforeSubmitPrompt's output is only {continue, user_message}: it cannot add context")
-    const out = spawnSync("bash", [join(REPO, "cursor/hooks/session-sync.sh"), "recall"], {
-      cwd: REPO, encoding: "utf8", input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: "c-1" }),
+    const out = spawnSync("bash", [join(REPO, "plugins/cursor/hooks/session-sync.sh"), "recall"], {
+      cwd: join(REPO, "plugins/cursor"), encoding: "utf8", input: JSON.stringify({ hook_event_name: "sessionStart", conversation_id: "c-1" }),
     })
     assert.match(JSON.parse(out.stdout).additional_context, /call recall_memories with \{[^}]*"message":"<the task in one sentence>"[^}]*\} once, before planning: no Bonez seed is added/)
-    assert.match(read("cursor", "rules", "bonez.mdc"), /When the work needs project context[^\n]*call `memory_recall\(\{repo, message\}\)` once/)
+    const rule = read("plugins/cursor", "rules", "bonez.mdc")
+    assert.match(rule, /^alwaysApply: true$/m)
+    assert.match(rule, /`recall_memories`/)
   })
 
   test("a capture-only credential never authorizes hook reads", async () => {
@@ -152,8 +144,8 @@ describe("the session seed, over each harness's own sign-in", () => {
     try {
       writeFileSync(join(scratch, "config.json"), JSON.stringify({ apiKey: "bnz_test_key" }))
       for (const [leg, cmd, event] of [
-        ["codex", ["node", [join(REPO, "codex/bin/bonez-recall-hook.mjs"), "codex"]], "UserPromptSubmit"],
-        ["cursor", ["bash", [join(REPO, "cursor/hooks/session-sync.sh"), "recall"]], "beforeSubmitPrompt"],
+        ["codex", ["node", [join(REPO, "plugins/codex/bin/bonez-recall-hook.mjs"), "codex"]], "UserPromptSubmit"],
+        ["cursor", ["bash", [join(REPO, "plugins/cursor/hooks/session-sync.sh"), "recall"]], "beforeSubmitPrompt"],
       ]) {
         const out = await new Promise((done) => {
           const child = spawn(cmd[0], cmd[1], { cwd: scratch, env: { ...process.env, HOME: scratch, BONEZ_SESSION_SYNC_DATA: scratch,

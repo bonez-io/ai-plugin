@@ -3,7 +3,7 @@
 # Why it matters: Git for Windows defaults to core.autocrlf=true, which checks text out as CRLF. A
 # CRLF shell script fails ("bash\r: No such file", "syntax error near unexpected token $'\r'"), and the
 # write gate (hooks/gate-write.sh) fails OPEN, so writes would go through unprompted. CRLF also breaks
-# the byte-identical copies CI compares (cursor/ vs the root), and any file whose hash is pinned.
+# the generated plugin folders CI compares byte for byte with the build, and any file whose hash is pinned.
 # An explicit eol=lf wins over the user's core.autocrlf for this repo, so a Windows clone gets LF.
 * text=auto eol=lf
 

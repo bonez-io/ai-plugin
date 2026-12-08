@@ -67,7 +67,7 @@ test("UTF-8 budget includes markup and a complete delta; no half word or drift m
 
 for (const host of ["claude", "codex", "cursor"]) test(`${host}: prompt/start and file hooks deliver scoped, bounded native output`, async () => {
   requests = []; enabled = true; context = `Keep the boundary.\n${delta}`
-  const cursor = host === "cursor", bin = `${host === "claude" ? "" : host + "/"}bin/bonez-recall-hook.mjs`
+  const cursor = host === "cursor", bin = `plugins/${host}/bin/bonez-recall-hook.mjs`
   const base = cursor ? { conversation_id: session, workspace_roots: [dir] } : { session_id: session, cwd: dir }
   for (const touch of [false, true]) {
     const name = cursor ? (touch ? "postToolUse" : "sessionStart") : (touch ? "PostToolUse" : "UserPromptSubmit")

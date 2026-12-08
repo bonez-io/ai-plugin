@@ -102,7 +102,7 @@ describe("hook commands", () => {
   })
 
   test("Cursor: every hook names its interpreter (a bare .sh is opened by the Windows file association)", () => {
-    const commands = commandsOf("cursor/hooks/hooks.json")
+    const commands = commandsOf("plugins/cursor/hooks/hooks.json")
     assert.ok(commands.length >= 3)
     for (const command of commands) assert.match(command, /^bash \.\/hooks\/[a-z-]+\.sh\b/, command)
   })

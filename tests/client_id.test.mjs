@@ -92,8 +92,8 @@ describe("the shipped client id is written once, and every static config names e
         else if (readFileSync(path, "latin1").includes(SHIPPED_CLIENT_ID)) hits.push(relative(REPO, path).split("\\").join("/"))
       }
     }
-    for (const bin of ["bin", "cursor/bin", "codex/bin"]) walk(join(REPO, bin))
-    assert.deepEqual(hits.sort(), ["bin/lib/client-id.mjs", "codex/bin/lib/client-id.mjs", "cursor/bin/lib/client-id.mjs"])
+    for (const bin of ["bin", "plugins/claude/bin", "plugins/cursor/bin", "plugins/codex/bin"]) walk(join(REPO, bin))
+    assert.deepEqual(hits.sort(), ["bin/lib/client-id.mjs", "plugins/claude/bin/lib/client-id.mjs", "plugins/codex/bin/lib/client-id.mjs", "plugins/cursor/bin/lib/client-id.mjs"])
   })
 
   // The install script swaps the shipped id for the gateway's own client as a plain string. A file
@@ -101,12 +101,12 @@ describe("the shipped client id is written once, and every static config names e
   // Each of these points at Bonez's hosted service, whose sign-in the shipped id belongs to: Codex and Cursor expand no
   // variables in them, so the id cannot be looked up at run time.
   const STATIC = [
-    ["codex/.mcp.json (the Codex plugin; for another gateway the script writes config.toml, which replaces it)",
-      () => json("codex", ".mcp.json").mcpServers.bonez, (s) => s.oauth.client_id],
-    ["cursor/mcp.json (the Cursor plugin the script copies and swaps)",
-      () => json("cursor", "mcp.json").mcpServers.bonez, (s) => s.auth.CLIENT_ID],
-    ["cursor-directory/mcp.json (the Cursor Marketplace copy: Bonez's own cloud only, never installed by the script)",
-      () => json("cursor-directory", "mcp.json").mcpServers.bonez, (s) => s.auth.CLIENT_ID],
+    ["plugins/codex/.mcp.json (the Codex plugin; for another gateway the script writes config.toml, which replaces it)",
+      () => json("plugins", "codex", ".mcp.json").mcpServers.bonez, (s) => s.oauth.client_id],
+    ["plugins/cursor/mcp.json (the Cursor plugin the script copies and swaps)",
+      () => json("plugins", "cursor", "mcp.json").mcpServers.bonez, (s) => s.auth.CLIENT_ID],
+    ["plugins/cursor-directory/mcp.json (the Cursor Marketplace copy: Bonez's own cloud only, never installed by the script)",
+      () => json("plugins", "cursor-directory", "mcp.json").mcpServers.bonez, (s) => s.auth.CLIENT_ID],
   ]
   for (const [label, server, clientId] of STATIC) {
     test(label, () => {
@@ -116,14 +116,14 @@ describe("the shipped client id is written once, and every static config names e
     })
   }
 
-  test("codex/config.toml (pasted by hand) names it too", () => {
-    const ids = [...read("codex", "config.toml").matchAll(/^client_id = "([^"]*)"/gm)].map((m) => m[1])
+  test("plugins/codex/config.toml (pasted by hand) names it too", () => {
+    const ids = [...read("plugins", "codex", "config.toml").matchAll(/^client_id = "([^"]*)"/gm)].map((m) => m[1])
     assert.deepEqual(ids, [SHIPPED_CLIENT_ID])
   })
 
   test("after the install script's swap, the Cursor plugin names only the gateway's client", () => {
     // The script's bake: sed -e "s|$SHIPPED_CLIENT_ID|$CLIENT_ID|g" over the copied mcp.json.
-    const baked = read("cursor", "mcp.json").replaceAll(SHIPPED_CLIENT_ID, "serverCliClient")
+    const baked = read("plugins", "cursor", "mcp.json").replaceAll(SHIPPED_CLIENT_ID, "serverCliClient")
     assert.equal(JSON.parse(baked).mcpServers.bonez.auth.CLIENT_ID, "serverCliClient")
     assert.ok(!baked.includes(SHIPPED_CLIENT_ID))
   })
