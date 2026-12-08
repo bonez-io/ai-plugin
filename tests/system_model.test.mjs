@@ -97,7 +97,7 @@ test("OpenCode retains the last nonempty instruction entry; delivers deltas only
   const deadlines = t.mock.method(AbortSignal, "timeout")
   const hooks = {}, puts = [], hook = (key, fn) => { hooks[key] = fn }
   await registerSystemModel({ location: { directory: dir }, mcp: { transform: fn => fn({ get: () => ({ type: "remote", url: origin + "/mcp" }) }) }, session: { hook, instructions: { entry: { put: async e => { puts.push(e) } } } },
-    tool: { hook }, skill: { transform: fn => fn({ add: skill => assert.equal(skill.name, "channel-subscribe") }) } })
+    tool: { hook } })
   const prompt = () => hooks.prompt({ sessionID: session, prompt: { text: "Which decision applies?" } })
   const drain = (sessionID = session) => {
     const system = puts.filter(p => p.sessionID === sessionID).map(p => ({ type: "text", text: p.value }))

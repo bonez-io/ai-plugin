@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url"
-import { readFileSync } from "node:fs"
 import { connection, fileRefs, folderVerdict, outsideNotice, recall, joined } from "../bin/lib/system-model.mjs"
 import { captureGatewayAllowed } from "../bin/bonez-session-sync.mjs"
 
@@ -68,6 +66,9 @@ export async function registerSystemModel(ctx) {
   })
   await ctx.tool.hook("execute.before", event => {
     // Both tools accept session attribution, but use different argument names.
+    // recall_memories (the public tool) names the session `dedupe_key`; a server from before the rename serves
+    // memory_recall, which takes `session`.
+    if (/^bonez[._-]recall_memories$/.test(event.tool)) event.input = { ...event.input, dedupe_key: event.sessionID }
     if (/^bonez[._-]memory_recall$/.test(event.tool)) event.input = { ...event.input, session: event.sessionID }
     if (/^bonez[._-]channel_create$/.test(event.tool)) event.input = { ...event.input, session_id: event.sessionID, harness: "opencode" }
   })
@@ -82,8 +83,4 @@ export async function registerSystemModel(ctx) {
       event.result = { ...event.result, content: typeof content === "string" ? `${content}\n\n${text}` : [...content, { type: "text", text }] }
     } else enqueue(event.sessionID, text)
   })
-
-  const path = fileURLToPath(new URL("../skills/channel-subscribe/SKILL.md", import.meta.url))
-  const [, description, content] = readFileSync(path, "utf8").match(/^---\r?\nname: channel-subscribe\r?\ndescription: ([^\r\n]+)\r?\n---\r?\n([\s\S]*)$/)
-  await ctx.skill.transform(editor => editor.add({ id: "channel-subscribe", name: "channel-subscribe", path, description, content }))
 }

@@ -1,0 +1,6 @@
+{"type":"session","sessionId":"0b7e5f10-3c1d-4a8e-9a55-7d2f6c0e1a42","cwd":"/tmp/bonez-grok-fixture-repo","timestamp":"2026-12-01T10:00:00.000Z"}
+{"role":"user","timestamp":"2026-12-01T10:00:01.000Z","content":"Why does the build fail? GITHUB_TOKEN={{FAKE_GITHUB_TOKEN}}"}
+{"role":"assistant","timestamp":"2026-12-01T10:00:05.000Z","content":[{"type":"text","text":"Let me look at the build log."},{"type":"tool_use","id":"call_1","name":"Shell","input":{"command":"npm run build"}}]}
+{"role":"user","timestamp":"2026-12-01T10:00:09.000Z","content":[{"type":"tool_result","tool_use_id":"call_1","content":"error TS2322 in src/index.ts"}]}
+{"role":"assistant","timestamp":"2026-12-01T10:00:12.000Z","content":[{"type":"text","text":"The type of `port` is a string; convert it with Number()."}]}
+{"type":"usage","inputTokens":1200,"outputTokens":80}
