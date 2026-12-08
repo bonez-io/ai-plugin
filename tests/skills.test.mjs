@@ -112,6 +112,28 @@ describe("the skill set", () => {
     assert.match(text, /`close_memory`/)
   })
 
+  test("remembering and /bonez:remember name the real kinds and required fields, and none that do not exist", () => {
+    for (const file of ["skills/remembering/SKILL.md", "commands/remember.md"]) {
+      const text = read(file)
+      for (const kind of ["rule", "skill", "procedure", "gotcha", "decision", "fact", "preference", "note", "flow"]) assert.ok(text.includes(`\`${kind}\``), `${file} lacks kind ${kind}`)
+      assert.doesNotMatch(text, /`convention`|`context`/, file)
+      assert.match(text, /`content`/)
+      assert.match(text, /`description`/)
+    }
+    const text = skillText("remembering")
+    for (const f of ["about", "scope", "basis", "expiry", "reason"]) assert.ok(text.includes(`\`${f}\``), f)
+  })
+
+  test("suggesting-loops names the agent fields create_agent and update_agent take", () => {
+    const text = skillText("suggesting-loops")
+    for (const f of ["handle", "display_name", "description", "persona", "skills[]", "plugins[]", "rig", "avatar", "expected_version"]) assert.ok(text.includes(`\`${f}\``), f)
+  })
+
+  test("no skill asks get_system_model_record for `history`", () => {
+    for (const skill of Object.keys(SKILLS)) assert.doesNotMatch(skillText(skill), /"history"\s*:|`history`/)
+    assert.match(skillText("finding-prior-art-and-owners"), /`include_revisions`/)
+  })
+
   test("suggesting-loops creates nothing without an explicit yes to the spec, and leaves approvals to the person", () => {
     const text = skillText("suggesting-loops")
     assert.match(text, /Nothing is created on silence/)

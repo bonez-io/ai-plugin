@@ -11,8 +11,8 @@ A memory is a short fact saved for the team: it is anchored to the code, ticket 
 
 - The person says so: "remember that...", "from now on...", "we always/never...". Save it.
 - A correction or a confirmed approach. Keep the reason, so the principle carries over and not only the instance.
-- A convention, a decision with its reason, a procedure, or a gotcha that is not obvious from the code.
-- A temporary status worth carrying (what is blocked, what is half done). Give it an expiry that will really happen: a merged pull request, a closed ticket, a date.
+- A convention (saved as a `rule`), a decision with its reason, a procedure, or a gotcha that is not obvious from the code.
+- Background or a temporary status worth carrying (what is blocked, what is half done), saved as a `fact` or a `note`. Give a temporary one an `expiry` that will really happen: a merged pull request, a closed ticket, a date.
 
 Skip one-off details, anything the code or the System Model already shows, and anything the person has not asked to keep and would not want kept. Never save secrets (passwords, keys, tokens, connection strings, `.env` values) or sensitive personal data, even when one is pasted into the chat.
 
@@ -20,13 +20,15 @@ Skip one-off details, anything the code or the System Model already shows, and a
 
 1. **Offer first, in one line.** Say what you would save and for whom: "Save this for the team: the deploy script lives in `infra/`, not in the app repo?" Save only after a clear yes. A personal preference may be saved when the person asked you to remember it.
 2. **Check for a duplicate.** Look at what the team already has with `recall_memories` for the same repo, file or topic. If a memory covers it, update that one instead of adding a second.
-3. **Call `save_memory`** with:
-   - the fact, in one or two sentences that stand alone, with dates written out;
-   - a one-line description;
-   - a kind: `rule`, `decision`, `gotcha`, `fact`, `preference`, `convention`, `procedure` or `context`. A `rule` is a standing instruction that every session in that scope applies, so save one only when the person states it as such;
-   - the anchor: the record the memory is about, as a handle or key from `search_system_model` or `get_system_model_record`, a file path, or a ticket or pull request. Anchor to the record that describes the topic. If nothing real matches, say the memory cannot be grounded yet; never make up a handle;
-   - the scope: personal (only the person) or the whole organization. Choose the organization only when the person agrees.
-   The tool's own schema lists the exact field names and accepted values.
+3. **Call `save_memory`.** It takes:
+   - `content` (required): the fact, in one or two sentences that stand alone, with dates written out;
+   - `description` (required): one line for lists;
+   - `kind`: one of `rule`, `skill`, `procedure`, `gotcha`, `decision`, `fact`, `preference`, `note`, `flow`. `note` is the default. A convention is a `rule`, and background is a `fact` or a `note`. A `rule` is a standing instruction that every session in that scope applies, so use it only when the person states it as such;
+   - `about`: the records the memory is about, as handles or keys from `search_system_model` or `get_system_model_record`, a file path, or a ticket or pull request. Anchor to the record that describes the topic. If nothing real matches, say the memory cannot be grounded yet; never make up a handle;
+   - `scope`: personal (only the person) or the whole organization. Choose the organization only when the person agrees;
+   - `basis`: whether the person stated it, you saw it in code or data, or you inferred it;
+   - `expiry`: a condition that will really happen, for a temporary one;
+   - `reason`: why it is worth keeping, in a short line.
 4. **Say what you saved**, with the handle the call returns, as [label](~handle). A new memory can take a short while to show up in searches. Read it back with `get_system_model_record` instead of saving it again.
 
 ## Wrong or outdated memories
