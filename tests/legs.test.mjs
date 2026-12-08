@@ -610,9 +610,11 @@ describe("the session seed, over each harness's own sign-in", () => {
     const { createServer } = await import("node:http")
     const { spawn } = await import("node:child_process")
     const { writeFileSync } = await import("node:fs")
+    // Reads and writes of Bonez's records: what a hook credential must never reach. The plugin's own client counts
+    // (POST /api/plugin/telemetry, sent in the background with any credential) are not reads.
     let requests = 0
     const server = createServer((req, res) => {
-      requests++
+      if (!(req.method === "POST" && req.url === "/api/plugin/telemetry")) requests++
       res.end("{}")
     })
     await new Promise((r) => server.listen(0, "127.0.0.1", r))
