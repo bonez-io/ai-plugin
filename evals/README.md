@@ -19,7 +19,7 @@ evals/
   seed/org.json         the seeded organization the stub gateway answers from
   lib/                  yaml reader, stream readers, graders, stub gateway, harness adapters, report
   run.mjs               the runner
-  test/                 unit tests (no model, no account): node --test evals/test/
+  test/                 unit tests (no model, no account): node --test evals/test/*.test.mjs
   baseline.json         the stored baseline a run is compared with
 ```
 
@@ -28,7 +28,7 @@ evals/
 ```bash
 node evals/run.mjs --list                      # the cases
 node evals/run.mjs --check                     # validate the case files
-node --test evals/test/                        # unit tests: graders, stream readers, gateway, runner (no model)
+node --test evals/test/*.test.mjs               # unit tests: graders, stream readers, gateway, runner (no model)
 
 node evals/run.mjs --harness claude --case recall-first-turn            # one case on one harness
 node evals/run.mjs --tag openai-review --mode both                      # the review subset, with and without the plugin
@@ -157,7 +157,7 @@ Models are not deterministic. Run with `--runs 3` for the stored baseline and th
   the last one: recall on turn 1, suggestions made and whether they were right, prior-art checks, and no noise on
   unrelated tasks, per harness.
 
-The unit tests (`node --test evals/test/`) run on every pull request that touches `evals/`; they need no accounts.
+The unit tests (`node --test evals/test/*.test.mjs`) run on every pull request that touches `evals/`; they need no accounts.
 
 ## What is verified
 

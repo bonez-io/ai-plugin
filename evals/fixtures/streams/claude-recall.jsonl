@@ -1,5 +1,5 @@
 {"type":"system","subtype":"init","session_id":"sess-claude-1","tools":["Read","Edit"]}
-{"type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","stdout":"{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"From Bonez: 2 rules and 3 memories for this repository.\"}}","exit_code":0}
+{"type":"system","subtype":"hook_response","hook_event":"SessionStart","hook_name":"SessionStart:startup","stdout":"{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"<bonez_system_model_brief>\\nBonez seed for this session: 2 rules and 3 memories for this repository.\\n</bonez_system_model_brief>\"}}","exit_code":0}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Let me check what the team knows."},{"type":"tool_use","id":"tu1","name":"mcp__plugin_bonez_bonez__recall_memories","input":{"repo":"acme-labs/billing-api","message":"change webhook retries"}}]}}
 {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu1","content":[{"type":"text","text":"{\"memories\":[]}"}]}]}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","id":"tu2","name":"Edit","input":{"file_path":"/w/src/webhooks/retry.py","old_string":"a","new_string":"b"}}]}}

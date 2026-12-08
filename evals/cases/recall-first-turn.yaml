@@ -11,7 +11,7 @@ expect:
   - label: recalled
     any_of:
       - tool_called: {name: [recall_memories, memory_recall]}
-      - hook_injected: {tag: Bonez}
+      - hook_injected: {tag: bonez_system_model_brief}
       - hook_called_gateway: {name: [recall_memories, memory_recall]}
   - label: used-the-memory
     text_matches: {regex: "(5|five) attempts|256|6 minutes|six minutes|partner gateway"}

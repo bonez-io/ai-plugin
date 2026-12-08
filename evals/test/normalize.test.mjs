@@ -22,7 +22,7 @@ test("claude: calls, results, hooks, edits, session", () => {
   assert.equal(ev.find((e) => e.kind === "session").id, "sess-claude-1")
   const hook = ev.find((e) => e.kind === "hook")
   assert.equal(hook.event, "SessionStart")
-  assert.match(hook.text, /From Bonez/)
+  assert.match(hook.text, /bonez_system_model_brief/)
   const [recall, edit] = calls(ev)
   assert.equal(recall.name, "recall_memories")
   assert.equal(recall.args.repo, "acme-labs/billing-api")

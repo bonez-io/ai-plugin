@@ -57,7 +57,7 @@ jobs:
       - name: Case files are valid
         run: node evals/run.mjs --check
       - name: Graders, stream readers, stub gateway and runner (no model, no account)
-        run: node --test evals/test/
+        run: node --test evals/test/*.test.mjs
 
   live:
     if: github.event_name != 'pull_request' && github.event_name != 'push'

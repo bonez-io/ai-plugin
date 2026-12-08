@@ -113,7 +113,7 @@ function writeCredentials(ctx) {
     token: gateway.token,
     refresh_token: "eval-refresh",
     expires_at: expires,
-    scopes: ["bonez:read", "bonez:memory", "bonez:upload"],
+    scopes: ["bonez:read", "bonez:memory", "bonez:sessions"],
     session_saving: Boolean(sessionSaving),
   }, 0o600)
   const data = join(dirs.root, "sync-data")

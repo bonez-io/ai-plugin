@@ -46,12 +46,12 @@ test("tool_not_called: any, write, a named tool", async () => {
 
 test("hook_injected: reads hook output in the stream; hook_called_gateway reads the gateway", async () => {
   const t = trace({ streams: ["claude-recall.jsonl"] })
-  assert.equal(await status({ hook_injected: { tag: "from bonez" } }, t), "pass")
+  assert.equal(await status({ hook_injected: { tag: "bonez_system_model_brief" } }, t), "pass")
   assert.equal(await status({ hook_injected: { tag: "nope" } }, t), "fail")
-  assert.equal(await status({ hook_injected: { tag: "Bonez", event: "SessionStart" } }, t), "pass")
-  assert.equal(await status({ hook_injected: { tag: "Bonez", event: "UserPromptSubmit" } }, t), "fail")
+  assert.equal(await status({ hook_injected: { tag: "bonez_system_model_brief", event: "SessionStart" } }, t), "pass")
+  assert.equal(await status({ hook_injected: { tag: "bonez_system_model_brief", event: "UserPromptSubmit" } }, t), "fail")
   const base = trace({ streams: ["claude-recall.jsonl"], mode: "baseline" })
-  assert.equal(await status({ hook_injected: { tag: "Bonez" } }, base), "fail")
+  assert.equal(await status({ hook_injected: { tag: "bonez_system_model_brief" } }, base), "fail")
   const viaGateway = trace({ harness: "codex", streams: ["codex-recall.jsonl"], gateway: [{ kind: "tool", tool: "memory_recall", hook: true }] })
   assert.equal(await status({ hook_called_gateway: { name: ["memory_recall", "recall_memories"] } }, viaGateway), "pass")
   assert.equal(await status({ hook_called_gateway: {} }, trace({ streams: ["claude-noise.jsonl"] })), "fail")
