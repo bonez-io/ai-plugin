@@ -3188,13 +3188,10 @@ describe("connect: the setup page in the browser and this machine share a pairin
     assert.deepEqual(created.tools, [{ id: "claude-code", installed: true }, { id: "codex", installed: true }])
     assert.equal(created.recent_sessions, 2)
     assert.equal(typeof created.host, "string")
-    // pluginVersion() reads a plugin manifest two folders above its own script, which is how every
-    // installed copy sits (plugins/<harness>/bin/bonez-session-sync.mjs next to plugins/<harness>/
-    // .claude-plugin/ etc.). This test runs the SOURCE script (SCRIPT, at the repo's own bin/), which
-    // has no such manifest two folders up any more now that the manifests moved under plugins/, so
-    // plugin_version is correctly omitted here; an installed copy still reports it (pinned in
-    // tests/plugins_build.test.mjs: every plugins/<harness>/bin/ is a byte copy of bin/).
-    assert.equal("plugin_version" in created, false)
+    // pluginVersion() falls back to package.json when no plugin manifest sits two folders above its own
+    // script (tests/credential.test.mjs: "the plugin version"); this test runs the SOURCE script
+    // (SCRIPT, at the repo's own bin/), so that fallback is what reports here.
+    assert.equal(created.plugin_version, JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")).version)
     assert.deepEqual(gw.calls.pairingResult[0], { code: "K7QM-4XPA", secret: "s3cret-poll-token" })
     assert.equal(gw.calls.pairingResult.length, 3)
     // No terminal: plain lines, no escape code, no spinner.

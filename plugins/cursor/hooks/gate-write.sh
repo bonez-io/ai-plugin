@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # PreToolUse gate for the bonez MCP write tools.
 #
-#   memory_save  durable memory in the org's System Model.
-#   rules_write  save / update / delete of the org's standing rules and slash
-#                commands, which are binding guidance mounted into every session.
+#   save_memory   durable memory in the org's System Model; a standing rule is a
+#                 memory of kind "rule", binding guidance mounted into every session.
+#   close_memory  marks a memory closed (wrong or outdated).
 #
 # Both are write tools whatever the input, so every call prompts: the hook
 # returns `permissionDecision: "ask"` — or "deny" when the folder is a checkout
 # of a repository the signed-in organization does not have (see below). Once the user allow-lists a tool, this is
-# what brings the prompt back. `rules_read` and the other tools are not matched
+# what brings the prompt back. The read tools (`recall_memories`, `get_system_model_record`, ...) are not matched
 # and fall through to normal permission flow, as does anything it cannot parse.
 #
 # Env knobs:
@@ -96,13 +96,13 @@ fi
 
 # Only gate the two bonez write tools.
 #
-# Claude Code flattens the server into the tool name — `mcp__bonez__memory_save`
-# (raw `claude mcp add`), `mcp__plugin_bonez_bonez__memory_save` (plugin-installed),
+# Claude Code flattens the server into the tool name — `mcp__bonez__save_memory`
+# (raw `claude mcp add`), `mcp__plugin_bonez_bonez__save_memory` (plugin-installed),
 # or a renamed server key that still contains `bonez`. hooks.json matches
-# broadly on `__(memory_save|rules_write)$`; this is the narrow check, so a
+# broadly on `__(save_memory|close_memory)$`; this is the narrow check, so a
 # different product's tool of the same name never gets our prompt.
 #
-# Cursor keeps them apart: `tool_name` is the BARE tool (`memory_save`), and the
+# Cursor keeps them apart: `tool_name` is the BARE tool (`save_memory`), and the
 # server key arrives separately as `mcp_server_name`. So the server identity
 # has to be checked there instead — and Cursor's hooks.json carries no matcher
 # at all, making this the ONLY filter on that leg.
@@ -120,25 +120,25 @@ if [[ "$protocol" == "cursor" ]]; then
         identified=1
     elif [[ "$input" =~ \"url\"[[:space:]]*:[[:space:]]*\"([^\"]*bonez[^\"]*)\" ]]; then
         identified=1
-    elif [[ "$tool_name" =~ ^mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__(memory_save|rules_write)$ ]]; then
+    elif [[ "$tool_name" =~ ^mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__(save_memory|close_memory)$ ]]; then
         # A build that flattens the server into the tool name the way Claude Code
         # does identifies itself that way and needs no separate server field.
         identified=1
     fi
     (( identified )) || exit 0
-    [[ "$tool_name" =~ ^(mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__)?(memory_save|rules_write)$ ]] || exit 0
+    [[ "$tool_name" =~ ^(mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__)?(save_memory|close_memory)$ ]] || exit 0
     tool="${BASH_REMATCH[2]}"
 else
-    [[ "$tool_name" =~ ^mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__(memory_save|rules_write)$ ]] || exit 0
+    [[ "$tool_name" =~ ^mcp__[A-Za-z0-9_-]*bonez[A-Za-z0-9_-]*__(save_memory|close_memory)$ ]] || exit 0
     tool="${BASH_REMATCH[1]}"
 fi
 
 # `tool` is one of the two names above, so interpolating it into the JSON
 # response is safe.
-if [[ "$tool" == "rules_write" ]]; then
-    target="the org's binding rules and commands"
+if [[ "$tool" == "close_memory" ]]; then
+    target="a memory in the org's System Model (it stops being recalled)"
 else
-    target="durable memory in the org's System Model"
+    target="durable memory and rules in the org's System Model"
 fi
 reason="bonez $tool writes to $target — approve to run."
 
