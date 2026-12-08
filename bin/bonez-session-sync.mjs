@@ -51,7 +51,7 @@ import { hostname, homedir, platform, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import zlib, { gzipSync } from "node:zlib"
 import { execFileSync, spawn } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, scryptSync } from "node:crypto"
 import { fileURLToPath } from "node:url"
 
 import {
@@ -1309,7 +1309,9 @@ const orgScopePath = () => join(dataDir(), "org-scope.json")
 // Which credential a cached list belongs to, without storing the credential: signing in again (or as
 // someone else) writes a new `installedAt`, so the old list is never read for the new sign-in.
 function credentialFingerprint(gatewayUrl, id) {
-  return createHash("sha256").update(JSON.stringify([gatewayUrl, id])).digest("hex").slice(0, 32)
+  // The id can hold a key or token, so it goes through a key-derivation function (a fixed salt: the answer must be the
+  // same in every process that reads the cache).
+  return scryptSync(JSON.stringify([gatewayUrl, id]), "bonez-org-scope", 16, { N: 4096 }).toString("hex")
 }
 const captureCredentialId = (cfg) =>
   cfg.apiKey ? ["key", cfg.apiKey] : ["oauth", cfg.installedAt ?? null, cfg.oauth?.issuer ?? null, cfg.oauth?.clientId ?? null]
