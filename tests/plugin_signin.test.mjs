@@ -60,6 +60,11 @@ const saved = (home) => JSON.parse(readFileSync(loginFile(home), "utf8"))
 const mcpCalls = (server) => server.requests.filter((r) => r.url === "/mcp")
 const grants = (server) => server.signin.calls.token.map((t) => t.grant_type)
 const DEVICE = "urn:ietf:params:oauth:grant-type:device_code"
+// Waits for `check()` by looking again on the next turns of the event loop, however long the machine takes; the test
+// runner's own deadline is what ends a wait that never comes true.
+async function until(check) {
+  while (!check()) await new Promise((resolve) => setImmediate(resolve))
+}
 
 // Nothing a server issued (a token, a refresh token, a device code) may reach a terminal.
 function noSecrets(server, ...results) {
@@ -122,7 +127,9 @@ describe("the first publish: sign in in two runs", () => {
     await finish(server, async () => {
       assert.equal((await cli([dir], server, home)).status, 4)
       const second = cli([dir], server, home)
-      await new Promise((resolve) => setTimeout(resolve, 400))
+      // Approve only once the second run has asked the token endpoint and been told "pending": what the run does
+      // next is poll again. Waiting for that event, not for a stretch of time, holds under any load.
+      await until(() => grants(server).includes(DEVICE))
       server.signin.approve()
       const two = await second
       assert.equal(two.status, 0, two.stderr)

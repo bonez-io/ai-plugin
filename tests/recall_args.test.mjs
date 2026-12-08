@@ -73,7 +73,7 @@ const promptOf = (id, prompt, dir, box) => run("claude", { hook_event_name: "Use
 
 // The arguments the context tells the agent to send, parsed: they must be a call the server accepts as written.
 function seedArgs(context) {
-  const found = /memory_recall with (\{[^}]*\})/.exec(context)
+  const found = /recall_memories with (\{[^}]*\})/.exec(context)
   assert.ok(found, `no seed call in: ${context}`)
   return JSON.parse(found[1])
 }
@@ -89,7 +89,7 @@ describe("the seed call names the repository and the task", () => {
       assert.deepEqual(seedArgs(context), { repo: "acme/api", message: TASK })
       assertNoEmptyCall(context, leg)
       assert.match(context, /Write message yourself, as one sentence that names the task; never send empty arguments\./)
-      assert.match(context, /^For standalone questions, answer directly\./)
+      assert.doesNotMatch(context, /standalone/i, "no opener that tells the agent to skip Bonez")
     })
 
     test(`${leg}: outside a checkout the call carries the task alone`, () => {
@@ -109,26 +109,23 @@ describe("the seed call names the repository and the task", () => {
     writeFileSync(join(box.data, "presence", "s-announced.json"), JSON.stringify({ startedAt: 1 }))
     for (const leg of ["claude", "cursor"]) {
       const context = startOf(leg, "s-announced", repo, box)
-      assert.deepEqual(seedArgs(context), { repo: "acme/api", message: TASK, session: "s-announced" })
-      assert.match(context, /Pass "session": "s-announced" to every memory_recall call\./)
+      assert.deepEqual(seedArgs(context), { repo: "acme/api", message: TASK, dedupe_key: "s-announced" })
+      assert.match(context, /Pass "dedupe_key": "s-announced" to every recall_memories call\./)
     }
-    assert.deepEqual(seedArgs(promptOf("s-announced", "Fix it", repo, box).context), { repo: "acme/api", message: TASK, session: "s-announced" })
+    assert.deepEqual(seedArgs(promptOf("s-announced", "Fix it", repo, box).context), { repo: "acme/api", message: TASK, dedupe_key: "s-announced" })
     writeFileSync(join(box.data, "presence", "s-refused.json"), JSON.stringify({ refused: true }))
     assert.deepEqual(seedArgs(startOf("claude", "s-refused", repo, box)), { repo: "acme/api", message: TASK })
   })
 
-  test("Claude Code is never pointed at a seed that nothing adds; Codex keeps its own and is asked for the task call on top", () => {
+  test("no leg is pointed at a seed that nothing adds: the session-start recall is the only seed, and Codex has no mcp_tool seed", () => {
     const repo = makeRepo()
-    for (const leg of ["claude", "cursor"]) {
+    for (const leg of Object.keys(LEGS)) {
       const context = startOf(leg, "s-1", repo)
       assert.match(context, /once, before planning: no Bonez seed is added to this session for you\./)
       assert.doesNotMatch(context, /seed already in context/)
     }
-    assert.match(startOf("codex", "s-1", repo),
-      /once, as soon as the task is known\. A Bonez seed already in context was loaded before the task existed: it holds your own memories and work in flight, and this call adds what the team learned about the task\./)
-    // Codex's own seed is still the one read a hook makes, with no arguments: there is no task yet when it runs.
-    const seeds = JSON.parse(read("codex", "hooks", "hooks.json")).hooks.SessionStart.flatMap((g) => g.hooks).filter((h) => h.type === "mcp_tool")
-    assert.deepEqual(seeds.map((h) => [h.tool, "input" in h]), [["memory_recall", false]])
+    const codex = JSON.parse(read("codex", "hooks", "hooks.json")).hooks
+    assert.deepEqual(Object.values(codex).flatMap((groups) => groups.flatMap((g) => g.hooks)).filter((h) => h.type === "mcp_tool"), [])
   })
 })
 
@@ -138,15 +135,16 @@ describe("Claude Code reminds on the first prompt of a session, and only then", 
     const box = sandbox()
     const first = promptOf("s-1", "Make refunds idempotent", repo, box).context
     assert.deepEqual(seedArgs(first), { repo: "acme/api", message: TASK })
-    assert.match(first, /^If this prompt starts engineering work that depends on project context, call memory_recall with /)
-    assert.match(first, /For a standalone question, answer directly\.$/)
+    assert.match(first, /^If this prompt starts engineering work that depends on project context, call recall_memories with /)
+    assert.match(first, /never send empty arguments\.$/)
+    assert.doesNotMatch(first, /standalone/i)
     assertNoEmptyCall(first, "first prompt")
 
     assert.equal(promptOf("s-1", "And add a test for it", repo, box).stdout, "")
     assert.equal(promptOf("s-1", "Thanks!", repo, box).stdout, "")
 
     const named = promptOf("s-1", "Now change src/refund.py too", repo, box).context
-    assert.match(named, /memory_recall tool with refs for that file and the named symbol when known, and message for the task in one sentence\./)
+    assert.match(named, /recall_memories tool with refs for that file and the named symbol when known, and message for the task in one sentence\./)
     assert.doesNotMatch(named, /"message":/, "the seed call is not asked for again")
 
     // Another session starts over, and its first prompt may name a file as well.
@@ -243,7 +241,7 @@ describe("file guidance names refs and message", () => {
       const tool_input = name === "apply_patch" ? { command: patch } : { file_path: join(repo, "src", "refund.py") }
       // Codex resolves a patch's relative path against the event's own folder.
       const { context } = run(leg, { hook_event_name: tool, tool_name: name, tool_input, ...payload("s-1", repo), cwd: repo })
-      assert.match(context, /call memory_recall with refs for its owner\/repo\/path and message, the current task in one sentence/)
+      assert.match(context, /call recall_memories with refs for its owner\/repo\/path and message, the current task in one sentence/)
       // A server from before `message` was taken with `refs` refuses the pair; the agent is told what to do then.
       assert.match(context, /\(send refs alone if the server refuses message with refs\)/)
       assert.match(context, /File ref \(data\): "acme\/api\/src\/refund\.py"$/)
@@ -276,7 +274,7 @@ describe("no guidance anywhere asks for an empty memory_recall", () => {
       assert.match(text, /`message`, the current task in one sentence[^\n]*if the server refuses `message` with `refs`, send the refs alone/, file)
     }
     const hooks = JSON.parse(read("hooks", "hooks.json")).description
-    assert.match(hooks, /call memory_recall once, with the repository and the task in one sentence/)
-    assert.match(hooks, /on a session's first prompt, a reminder to make that memory_recall call/)
+    assert.match(hooks, /call recall_memories once, with the repository and the task in one sentence/)
+    assert.match(hooks, /on a session's first prompt, a reminder to make that recall_memories call/)
   })
 })

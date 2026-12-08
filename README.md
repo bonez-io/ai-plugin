@@ -329,6 +329,20 @@ service itself (the Auth0 domain) is never in the plugin: every client finds it 
 
 `tests/client_id.test.mjs` holds every static config to the one shipped id, so the script's swap always finds it.
 
+### One sign-in per computer
+
+The first Bonez hook that runs on a computer opens the Bonez setup page once. You sign in and choose whether Bonez
+saves your sessions; every coding tool on that computer then uses the same sign-in, `~/.bonez/credentials.json` (mode
+600) or an entry named `bonez` in the operating system's keychain, and a tool installed later asks nothing. It holds
+recall and session-upload access only, for one organization, and you revoke it in Settings → Bonez Plugin. The hooks
+use it to add what Bonez knows about the repository, the task and the file being opened to the session, marked
+`From Bonez`, never twice in one session. Details: [docs/computer-credential.md](docs/computer-credential.md).
+
+**Client counts.** The hooks count what they do: that one ran, in which tool and plugin version, how many records it
+added, how long it took and whether it worked. Never a prompt, a file path, a repository name or an answer. Turn them
+off with `BONEZ_TELEMETRY=0` or `"telemetry": false` in `credentials.json`. They go to your Bonez server
+only, sent in the background with a short deadline: a hook never waits for them and never fails because of them.
+
 ### Headless / CI: API key instead
 
 OAuth needs a browser, so CI runners, remote boxes, and servers without OAuth use an API key
@@ -567,9 +581,9 @@ The uploader runs its **own** OAuth rather than borrowing the one your coding ag
 because it has to: the hook is a separate OS process with no access to the MCP client's
 keychain, and that client's token is pinned to `POST /mcp` anyway. So it does the device
 flow (RFC 8628), which exists precisely for the case where the program asking for a token
-isn't the one the human authorizes in. The token it gets is scoped to `bonez:sessions` —
-upload-only. The gateway refuses it on `/mcp`, so this credential cannot read the System Model even
-though it sits on your disk. It signs in as the Bonez CLI client the gateway names (see
+isn't the one the human authorizes in. The token it gets is scoped to `bonez:read`,
+`bonez:memory` and `bonez:sessions`: recall and upload, nothing that writes. It is the same computer credential the setup
+page issues (see [One sign-in per computer](#one-sign-in-per-computer)). It signs in as the Bonez CLI client the gateway names (see
 [Which sign-in client](#which-sign-in-client)).
 
 Run from inside a Claude Code session with this plugin enabled, `bin/` is on the Bash tool's
@@ -708,7 +722,7 @@ work; before that, or when the server refused, the hints are unchanged. A sessio
 bookkeeping (under `presence/` beside the credential) is removed at its end, and anything older
 than three days is swept at the next start.
 
-**Codex leg:** the plugin bundles SessionStart, PostToolUse and SessionEnd hooks. Codex skips a plugin's hooks until you trust them: open `/hooks` (CLI) or **Review hooks** (app) and approve Bonez after installing, and again after **every** update. Codex records the approval against the hook definitions and a hash of every file in the plugin folder (`codex-rs/hooks/src/engine/plugin_fingerprint.rs`), so any new version, even one whose hooks did not change, turns capture and the seed off until you approve again; Codex warns about it at startup, and Bonez's session-start lines in Codex repeat it. Remove any manually copied Bonez capture entries from older installs to avoid duplicate triggers. Upload still requires capture to be on (the offer's link, `on`, or `login`).
+**Codex leg:** the plugin bundles SessionStart, PostToolUse and SessionEnd hooks. Codex skips a plugin's hooks until you trust them: open `/hooks` (CLI) or **Review hooks** (app) and approve Bonez after installing, and again after **every** update. Codex records the approval against the hook definitions and a hash of every file in the plugin folder (`codex-rs/hooks/src/engine/plugin_fingerprint.rs`), so any new version, even one whose hooks did not change, turns capture and recall off until you approve again; Codex warns about it at startup, and Bonez's session-start lines in Codex repeat it. Remove any manually copied Bonez capture entries from older installs to avoid duplicate triggers. Upload still requires capture to be on (the offer's link, `on`, or `login`).
 
 ### Native System Model context and live entity updates
 
@@ -716,7 +730,7 @@ In the full plugin, Claude Code, Codex and OpenCode call `memory_recall` on prom
 
 **Connection.** OpenCode can use the connected `bonez` MCP server’s OAuth token when its audience matches the endpoint. Standalone commands (including the background listener) do not have access to a host's private MCP login. Supply a read-scoped `BONEZ_API_KEY` or `BONEZ_TOKEN` in the harness environment, or set `BONEZ_SYSTEM_MODEL=1` to use an existing, unexpired `bonez:read` plugin CLI sign-in for that gateway. Use the same Bonez account as the host. The helper does not start a sign-in or use a capture credential. Set `BONEZ_URL` to your gateway, or use the existing `bonez_url` plugin option, gateway/MCP environment settings, or installer-selected server. Conflicting explicit addresses disable the hook.
 
-For an environment bearer on a self-hosted server, also set `BONEZ_URL` (or `BONEZ_GATEWAY_URL` / `BONEZ_MCP_URL`) to its intended destination. A plugin option alone cannot redirect a global credential. Set `BONEZ_SYSTEM_MODEL=0` to disable these automatic reads. The host’s normal MCP tools still work without a separate hook credential. In that case the full plugin retains its local recall guidance and Codex’s host-authenticated start-of-session seed. The hook-free directory packages provide remote tools only.
+For an environment bearer on a self-hosted server, also set `BONEZ_URL` (or `BONEZ_GATEWAY_URL` / `BONEZ_MCP_URL`) to its intended destination. A plugin option alone cannot redirect a global credential. Set `BONEZ_SYSTEM_MODEL=0` to disable these automatic reads. The host’s normal MCP tools still work without a separate hook credential. In that case the full plugin retains its local recall guidance. The hook-free directory packages provide remote tools only.
 
 For an explicit background wait, use the `channel-subscribe` skill or run `node <plugin root>/bin/bonez-channel-listen.mjs <channel_id> --since-seq <last_seen_seq> --timeout 60` in the background. `channel_create` supplies both starting values. Re-arm from `next_since_seq` on a delivery or timeout. No output means there is no confirmed cursor to advance.
 
@@ -836,6 +850,7 @@ claude --plugin-dir .         # load the working tree for one session
 ./tests/test_gate.sh          # hook gate tests
 ./tests/test_session_sync.sh  # session-capture tests (stub gateway, no network)
 ./tests/test_contribute.sh    # the one-time contribute uploader (stub server, fixture histories, no network)
+./tests/test_credential.sh    # the computer credential: store, refresh, scopes, one sign-in for two tools, client counts
 ./tests/test_org_scope.sh     # another organization's repository: not captured, no recall, writes refused (stub server)
 ./tests/test_package_hash.sh  # plugin tree-hash tests
 ./tests/test_plugin_push.sh   # plugin push tests, API-key and browser sign-in lanes (local fake server, no network)

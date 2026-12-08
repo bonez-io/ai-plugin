@@ -13,7 +13,7 @@ import { registerSystemModel } from "../opencode/system-model.js"
 const root = fileURLToPath(new URL("../", import.meta.url)), dir = mkdtempSync(join(tmpdir(), "bonez-sm-"))
 const token = "test-read", id = "ab".repeat(16), session = "session-1"
 const delta = "<bonez_entity_update>\nmemory_added ×1 repo:acme/app\n</bonez_entity_update>"
-let server, origin, requests, context, enabled, listener, refusal
+let server, origin, requests, context, enabled, listener, refusal, tools = ["recall_memories"]
 before(async () => {
   execFileSync("git", ["init", "-q", dir])
   execFileSync("git", ["-C", dir, "remote", "add", "origin", "https://example.org/acme/app.git"])
@@ -29,7 +29,7 @@ before(async () => {
       return res.end(JSON.stringify(listener))
     }
     let result = {}
-    if (body.method === "tools/list") result.tools = enabled ? [{ name: "channel_list" }] : []
+    if (body.method === "tools/list") result.tools = enabled ? tools.map(name => ({ name })) : []
     if (body.method === "tools/call") {
       const hookEventName = body.params.arguments.refs ? "PostToolUse" : "UserPromptSubmit"
       result.content = [{ type: "text", text: JSON.stringify(context ? { hookSpecificOutput: { hookEventName, additionalContext: context }, decision: "block" } : {}) }]
@@ -59,7 +59,7 @@ test("UTF-8 budget includes markup and a complete delta; no half word or drift m
   const text = `${"🦊word ".repeat(1500)}\nchanged_since_written: X\nre-check code\n${delta}`
   const page = blocks(text)
   assert.equal(page.update, delta)
-  assert.match(page.brief, /^<bonez_system_model_brief>\n(?:🦊word )*🦊word\n<\/bonez_system_model_brief>$/u)
+  assert.match(page.brief, /^<bonez_system_model_brief>\nFrom Bonez:\n(?:🦊word )*🦊word\n<\/bonez_system_model_brief>$/u)
   assert.ok(Buffer.byteLength(joined(page)) <= 8500)
   assert.equal(blocks("x".repeat(8501)).brief, "")
   assert.match(blocks('Bonez records for this file (source data): [{"note":"keep","changed_since_written":true}]', true).brief, /\[{"note":"keep"}\]/)
@@ -75,13 +75,14 @@ for (const host of ["claude", "codex", "cursor"]) test(`${host}: prompt/start an
       : { tool_name: "Read", tool_input: { path: "Makefile" } } : cursor ? {} : { prompt: "Design the change" }) }
     const reply = JSON.parse(await run(bin, [host], event))
     const args = requests.at(-1).body.params.arguments
-    assert.equal(requests.at(-1).body.params.name, "memory_recall")
-    assert.deepEqual(args, { session, format: touch ? "claude_post_tool_use" : "claude_user_prompt_submit", ...(touch ?
+    assert.equal(requests.at(-1).body.params.name, "recall_memories")
+    assert.deepEqual(args, { dedupe_key: session, format: touch ? "claude_post_tool_use" : "claude_user_prompt_submit", ...(touch ?
       { refs: host === "codex" ? ["acme/app/Makefile", "acme/app/README"] : ["acme/app/Makefile"] } : { repo: "acme/app", ...(!cursor && { message: event.prompt }) }) })
     assert.equal(requests.at(-1).headers["x-bonez-session"], session)
     assert.equal(requests.at(-1).headers["x-bonez-mcp-consumer"], host === "claude" ? "claude-code-plugin" : host + "-plugin")
     assert.equal(requests.at(-1).headers.authorization, `Bearer ${token}`)
-    const expected = joined(blocks(context, touch))
+    // A session's start also says, as fact, that Bonez is connected for the repository and what it holds.
+    const expected = joined(blocks(context, touch)) + (touch || !cursor ? "" : "\nBonez is connected for acme/app. The records above are what it holds for this repository. Records for files opened in this session and for each prompt's task are added as they are found; search and recall tools can fetch more.")
     assert.deepEqual(reply, cursor ? { additional_context: expected } : { hookSpecificOutput: { hookEventName: name, additionalContext: expected } })
   }
 })
@@ -130,12 +131,14 @@ test("another origin or required tool cannot reuse a warm capability", async t =
   const second = createServer(server.listeners("request")[0])
   await new Promise(resolve => second.listen(0, "127.0.0.1", resolve))
   t.after(() => { second.closeAllConnections(); second.close() })
-  const probe = (base, requiresTool) => callTool(`${base}/mcp`, "same-caller", "memory_recall", { message: "task" }, "opencode", { requiresTool })
+  tools = ["recall_memories", "list_loops"]
+  t.after(() => { tools = ["recall_memories"] })
+  const probe = (base, requiresTool) => callTool(`${base}/mcp`, "same-caller", "recall_memories", { message: "task" }, "opencode", { requiresTool })
   enabled = true; requests = []
-  await probe(origin, "channel_list")
+  await probe(origin, "list_loops")
   assert.deepEqual(requests.slice(-2).map(r => r.body.method), ["tools/list", "tools/call"])
   enabled = false
-  for (const [base, required] of [[origin, "another_tool"], [`http://127.0.0.1:${second.address().port}`, "channel_list"]]) {
+  for (const [base, required] of [[origin, "another_tool"], [`http://127.0.0.1:${second.address().port}`, "list_loops"]]) {
     requests = []; assert.equal(await probe(base, required), undefined)
     assert.equal(requests.at(-1).body.method, "tools/list"); assert.ok(!requests.some(r => r.body.method === "tools/call"))
   }

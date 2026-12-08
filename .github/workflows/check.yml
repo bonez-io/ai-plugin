@@ -226,7 +226,7 @@ jobs:
           # pass even for a plugin that only works in-tree.
           standalone="$(mktemp -d)/bonez"
           cp -R cursor "$standalone"
-          out="$(cd "$standalone" && printf '%s' '{"hook_event_name":"beforeMCPExecution","tool_name":"memory_save","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}' | ./hooks/gate-write.sh)"
+          out="$(cd "$standalone" && printf '%s' '{"hook_event_name":"beforeMCPExecution","tool_name":"save_memory","tool_input":"{}","url":"https://gateway.bonez.io/mcp"}' | ./hooks/gate-write.sh)"
           echo "$out" | grep -q '"permission":"ask"' || {
             echo "::error::the plugin is not self-contained — the gate did not fire from a standalone copy"; exit 1; }
           echo "ok: gate fires from a standalone plugin copy"
