@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks what `npm publish` would put in @bonez/opencode: `npm pack --dry-run` must list only the intended files, and
+// Checks what `npm publish` would put in @bonez-io/opencode: `npm pack --dry-run` must list only the intended files, and
 // all of what the plugin loads at run time. Run by CI on every pull request and by the npm release before it publishes.
 //   node scripts/check-opencode-package.mjs
 import { execFileSync } from "node:child_process"
@@ -30,7 +30,7 @@ export const REQUIRED = [
 // Problems with a tarball listing (file paths) and its package.json, as a list of sentences; empty when it is as intended.
 export function problems(files, pkg) {
   const out = []
-  if (pkg.name !== "@bonez/opencode") out.push(`the package is named ${pkg.name}, not @bonez/opencode`)
+  if (pkg.name !== "@bonez-io/opencode") out.push(`the package is named ${pkg.name}, not @bonez-io/opencode`)
   if (pkg.private) out.push("package.json is private: npm refuses to publish it")
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkg.version ?? "")) out.push(`package.json has no semantic version: ${pkg.version}`)
   if (pkg.exports?.["."] !== "./opencode/server.js") out.push("exports['.'] must be ./opencode/server.js")
@@ -54,5 +54,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     for (const p of found) console.error(`::error::${p}`)
     process.exit(1)
   }
-  console.log(`ok: @bonez/opencode@${pkg.version} packs ${files.length} files, all intended`)
+  console.log(`ok: @bonez-io/opencode@${pkg.version} packs ${files.length} files, all intended`)
 }

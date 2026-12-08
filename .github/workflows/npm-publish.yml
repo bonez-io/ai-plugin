@@ -1,9 +1,11 @@
 name: npm-publish
 
-# Publishes @bonez/opencode (the OpenCode 2 plugin) to npm when a release tag v<version> is pushed. The version is the
+# Publishes @bonez-io/opencode (the OpenCode 2 plugin) to npm when a release tag v<version> is pushed. The version is the
 # one in the root package.json; the tag must name it. Inert until someone turns it on: it runs only when the
-# repository variable NPM_PUBLISH is "true" (see CONTRIBUTING.md, "Publishing @bonez/opencode").
+# repository variable NPM_PUBLISH is "true" (see CONTRIBUTING.md, "Publishing @bonez-io/opencode").
 #
+# Token: NPM_TOKEN for the first publish; once the package has a trusted publisher (bonez-io/ai-plugin, npm-publish.yml),
+# npm takes the run's identity instead and the secret is deleted (CONTRIBUTING.md).
 # Provenance: the package is published from this workflow with `--provenance`, so npm shows which commit and run built it.
 
 on:
@@ -27,6 +29,9 @@ jobs:
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
+
+      - name: An npm that can publish with trusted publishing (11.5.1 or later)
+        run: npm install -g npm@^11.5.1
 
       - name: The tag names the package version
         run: |

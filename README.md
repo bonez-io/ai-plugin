@@ -8,10 +8,10 @@ Bonez indexes your org's repos, tickets, PRs, docs, conversations, and people in
 
 Install page: <https://gateway.bonez.io/mcp/install>.
 
-**OpenCode 2** (`@bonez/opencode`). Add the package to OpenCode's `plugins` in `opencode.json`:
+**OpenCode 2** (`@bonez-io/opencode`). Add the package to OpenCode's `plugins` in `opencode.json`:
 
 ```jsonc
-{ "plugins": ["@bonez/opencode"] }
+{ "plugins": ["@bonez-io/opencode"] }
 ```
 
 For development, add the absolute path of this checkout instead; `opencode plugin list` shows `bonez`. The plugin:

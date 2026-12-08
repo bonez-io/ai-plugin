@@ -1,4 +1,4 @@
-// What `npm publish` ships for @bonez/opencode, and the release workflow that publishes it.
+// What `npm publish` ships for @bonez-io/opencode, and the release workflow that publishes it.
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
@@ -51,13 +51,17 @@ test("publish workflow: tag-triggered, off unless NPM_PUBLISH is true, provenanc
 test("CONTRIBUTING says how to turn publishing on: the npm organization, the token and the variable", () => {
   const doc = read("CONTRIBUTING.md")
   assert.match(doc, /npm organization/)
+  assert.match(doc, /trusted publishing/i)
+  assert.match(doc, /workflow filename `npm-publish\.yml`/)
+  assert.match(doc, /repository `ai-plugin`/)
+  assert.match(doc, /Delete the repository secret `NPM_TOKEN`/)
   assert.match(doc, /NPM_TOKEN/)
   assert.match(doc, /NPM_PUBLISH/)
   assert.match(doc, /--provenance --access public/)
 })
 
 test("package.json is publishable: scoped, public, a repository for provenance, no private flag", () => {
-  assert.equal(pkg.name, "@bonez/opencode")
+  assert.equal(pkg.name, "@bonez-io/opencode")
   assert.equal(pkg.private, undefined)
   assert.equal(pkg.publishConfig.access, "public")
   assert.match(pkg.repository.url, /github\.com\/bonez-io\/ai-plugin/)
