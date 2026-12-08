@@ -39,7 +39,8 @@ function message(res, text, id) {
 
 // Calls the tool `name` with `args` and returns the tool's result ({content: [...], isError}).
 // `name` may be a list of spellings of one tool, in order of preference (a server that renamed it): the catalog is
-// read, the first one it lists is called, and none listed means no call (undefined). `requiresTool` (one name or a
+// read, the first one it lists is called, and none listed means no call (undefined). `args` may be a function of the
+// tool's name, for a tool whose old spelling takes other argument names. `requiresTool` (one name or a
 // list) names what the catalog must list before any task text is sent.
 export async function callTool(url, token, name, args, consumer = "plugin-push", { signal, sessionLabel, requiresTool } = {}) {
   const wanted = Array.isArray(name) ? name : undefined
@@ -91,5 +92,5 @@ export async function callTool(url, token, name, args, consumer = "plugin-push",
     if (!available) return undefined
   }
   if (picked === undefined) picked = wanted?.[0]
-  return result(await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: picked, arguments: args } }), 2, picked)
+  return result(await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: picked, arguments: typeof args === "function" ? args(picked) : args } }), 2, picked)
 }

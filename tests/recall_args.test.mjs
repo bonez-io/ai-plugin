@@ -109,10 +109,10 @@ describe("the seed call names the repository and the task", () => {
     writeFileSync(join(box.data, "presence", "s-announced.json"), JSON.stringify({ startedAt: 1 }))
     for (const leg of ["claude", "cursor"]) {
       const context = startOf(leg, "s-announced", repo, box)
-      assert.deepEqual(seedArgs(context), { repo: "acme/api", message: TASK, session: "s-announced" })
-      assert.match(context, /Pass "session": "s-announced" to every recall_memories call\./)
+      assert.deepEqual(seedArgs(context), { repo: "acme/api", message: TASK, dedupe_key: "s-announced" })
+      assert.match(context, /Pass "dedupe_key": "s-announced" to every recall_memories call\./)
     }
-    assert.deepEqual(seedArgs(promptOf("s-announced", "Fix it", repo, box).context), { repo: "acme/api", message: TASK, session: "s-announced" })
+    assert.deepEqual(seedArgs(promptOf("s-announced", "Fix it", repo, box).context), { repo: "acme/api", message: TASK, dedupe_key: "s-announced" })
     writeFileSync(join(box.data, "presence", "s-refused.json"), JSON.stringify({ refused: true }))
     assert.deepEqual(seedArgs(startOf("claude", "s-refused", repo, box)), { repo: "acme/api", message: TASK })
   })

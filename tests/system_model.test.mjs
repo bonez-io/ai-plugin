@@ -76,7 +76,7 @@ for (const host of ["claude", "codex", "cursor"]) test(`${host}: prompt/start an
     const reply = JSON.parse(await run(bin, [host], event))
     const args = requests.at(-1).body.params.arguments
     assert.equal(requests.at(-1).body.params.name, "recall_memories")
-    assert.deepEqual(args, { session, format: touch ? "claude_post_tool_use" : "claude_user_prompt_submit", ...(touch ?
+    assert.deepEqual(args, { dedupe_key: session, format: touch ? "claude_post_tool_use" : "claude_user_prompt_submit", ...(touch ?
       { refs: host === "codex" ? ["acme/app/Makefile", "acme/app/README"] : ["acme/app/Makefile"] } : { repo: "acme/app", ...(!cursor && { message: event.prompt }) }) })
     assert.equal(requests.at(-1).headers["x-bonez-session"], session)
     assert.equal(requests.at(-1).headers["x-bonez-mcp-consumer"], host === "claude" ? "claude-code-plugin" : host + "-plugin")

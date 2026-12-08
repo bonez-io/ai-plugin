@@ -142,8 +142,10 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     if (cwd && (await folderVerdict(cwd, async () => conn)).inOrg === false) return
     let repo
     if (!refs && cwd) try { repo = originRepo(cwd) } catch { /* not a checkout */ }
-    const args = { session, format: formats[event], ...(refs ? { refs } : { repo, message: prompt?.slice(0, 4000) }) }
-    // The public tool is recall_memories; a server from before the rename still serves it as memory_recall.
+    const rest = { format: formats[event], ...(refs ? { refs } : { repo, message: prompt?.slice(0, 4000) }) }
+    // The public tool is recall_memories, which names the session `dedupe_key`; a server from before the rename still
+    // serves it as memory_recall, which takes `session`.
+    const args = (tool) => tool === "memory_recall" ? { session, ...rest } : { dedupe_key: session, ...rest }
     const result = await callTool(`${conn.origin}/mcp`, conn.token, RECALL_TOOLS, args, consumers[host], {
       sessionLabel: session, signal: AbortSignal.timeout(event === "UserPromptSubmit" ? 4200 : 2800),
     })

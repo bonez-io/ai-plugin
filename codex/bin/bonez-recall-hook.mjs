@@ -32,7 +32,7 @@ function sessionRepo(event) {
 
 // The one seed call, as the arguments to send. `message` is a placeholder the agent fills in.
 const seedCall = (repo, session) => "recall_memories with " +
-  JSON.stringify({ ...(repo && { repo }), message: "<the task in one sentence>", ...(session && { session }) })
+  JSON.stringify({ ...(repo && { repo }), message: "<the task in one sentence>", ...(session && { dedupe_key: session }) })
 const ownWords = "Write message yourself, as one sentence that names the task; never send empty arguments."
 
 // No host adds a seed of its own: the hook's session-start recall is the seed (signed in), and without a sign-in
@@ -102,7 +102,7 @@ async function announced(event) {
   }
 }
 const thisSession = (id) => id
-  ? ` This session's id is ${JSON.stringify(id)}. Pass "session": ${JSON.stringify(id)} to every recall_memories call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.`
+  ? ` This session's id is ${JSON.stringify(id)}. Pass "dedupe_key": ${JSON.stringify(id)} to every recall_memories call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.`
   : ""
 
 // Codex turns a plugin's hooks off after every update until the person approves them again, and a hook that is off

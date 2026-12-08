@@ -2391,7 +2391,7 @@ describe("live session: start once, then repository-relative reads and edits", (
       ["cursor", { hook_event_name: "postToolUse", conversation_id: "live-recall-1", workspace_roots: [repo], tool_name: "Edit", tool_input: { file_path: join(repo, "src", "a.py") } }],
     ]
     const before = cases.map(([host, payload]) => recall(dataDir, host, payload))
-    for (const text of before) assert.doesNotMatch(text, /live-recall-1|"session"/)
+    for (const text of before) assert.doesNotMatch(text, /live-recall-1|"dedupe_key"/)
     gateway.answers.start = 403
     try {
       await hook(dataDir, "claude", "session-start", cases[0][1])
@@ -2404,10 +2404,10 @@ describe("live session: start once, then repository-relative reads and edits", (
     rmSync(join(dataDir, "presence"), { recursive: true, force: true })
     await hook(dataDir, "claude", "session-start", { ...cases[0][1], source: "resume" })
     await waitFor(() => existsSync(join(dataDir, "presence", "live-recall-1.json")))
-    const note = ' This session\'s id is "live-recall-1". Pass "session": "live-recall-1" to every recall_memories call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.'
+    const note = ' This session\'s id is "live-recall-1". Pass "dedupe_key": "live-recall-1" to every recall_memories call. An Active sessions row or session_activity that carries this id is this session itself, not overlapping work.'
     // The seed call the session start asks for carries the id too; file guidance names no call, so it only gains the note.
-    const named = (t) => t.replace('"message":"<the task in one sentence>"}', '"message":"<the task in one sentence>","session":"live-recall-1"}')
-    assert.match(named(before[0]), /"repo":"acme\/api","message":"<the task in one sentence>","session":"live-recall-1"\} once/)
+    const named = (t) => t.replace('"message":"<the task in one sentence>"}', '"message":"<the task in one sentence>","dedupe_key":"live-recall-1"}')
+    assert.match(named(before[0]), /"repo":"acme\/api","message":"<the task in one sentence>","dedupe_key":"live-recall-1"\} once/)
     assert.deepEqual(cases.map(([host, payload]) => recall(dataDir, host, payload)), before.map((t) => named(t) + note))
     // A Codex session is known by its rollout stem; a payload with no rollout names no session.
     const codex = { hook_event_name: "SessionStart", session_id: "live-recall-1", cwd: repo }
@@ -2452,7 +2452,7 @@ describe("live session: start once, then repository-relative reads and edits", (
     })
     const context = JSON.parse(out.stdout).hookSpecificOutput.additionalContext
     assert.match(context, /File ref \(data\): "acme\/api\/src\/a\.py"/)
-    assert.ok(context.includes(`Pass "session": "${id}" to every recall_memories call.`), context)
+    assert.ok(context.includes(`Pass "dedupe_key": "${id}" to every recall_memories call.`), context)
 
     // The end uploads under that same id, forgets the presence, and sync-state keys it by the UUID.
     const puts = gateway.calls.put.length

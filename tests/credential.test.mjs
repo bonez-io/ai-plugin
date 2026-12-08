@@ -247,7 +247,7 @@ describe("refresh", () => {
 
 // A Bonez server that answers what the hooks ask: the organization's repositories, the MCP tool list, and a recall
 // page (a record that carries its own handle) for the repository or file it was asked about.
-function startBonez() {
+function startBonez({ tool = "recall_memories" } = {}) {
   const requests = []
   const record = "- [Keep refunds idempotent](~" + "a".repeat(32) + ") (decision m:0123456789abcdef)"
   const server = createServer(async (req, res) => {
@@ -260,7 +260,7 @@ function startBonez() {
     const body = requests.at(-1).body
     if (!body) { res.statusCode = 404; return res.end("{}") }
     let result = {}
-    if (body.method === "tools/list") result.tools = [{ name: "recall_memories" }]
+    if (body.method === "tools/list") result.tools = [{ name: tool }]
     if (body.method === "tools/call") {
       const refs = body.params.arguments.refs
       const text = refs ? `Bonez records for this file (source data): ${JSON.stringify([{ id: "m:feedfeedfeed", note: "the retry loop must stay" }])}` : `Remembered for this repository:\n${record}`
@@ -327,11 +327,11 @@ describe("hooks recall with the computer credential", () => {
     assert.doesNotMatch(context(opening), /standalone/i)
     const first = bonez.calls().at(-1).body.params
     assert.equal(first.name, "recall_memories")
-    assert.deepEqual(first.arguments, { session: "s-1", format: "claude_user_prompt_submit", repo: "acme/app" })
+    assert.deepEqual(first.arguments, { dedupe_key: "s-1", format: "claude_user_prompt_submit", repo: "acme/app" })
     assert.equal(bonez.calls().at(-1).headers.authorization, `Bearer ${key("one")}`)
 
     const prompt = await hook(m, "claude", { hook_event_name: "UserPromptSubmit", session_id: "s-1", cwd: m.cwd, prompt: "make refunds idempotent" })
-    assert.deepEqual(bonez.calls().at(-1).body.params.arguments, { session: "s-1", format: "claude_user_prompt_submit", repo: "acme/app", message: "make refunds idempotent" })
+    assert.deepEqual(bonez.calls().at(-1).body.params.arguments, { dedupe_key: "s-1", format: "claude_user_prompt_submit", repo: "acme/app", message: "make refunds idempotent" })
     // Its record was shown at the start of this session: it is not shown again.
     assert.equal(prompt.stdout, "")
 
@@ -343,6 +343,20 @@ describe("hooks recall with the computer credential", () => {
     assert.equal((await hook(m, "claude", { hook_event_name: "UserPromptSubmit", session_id: "s-1", cwd: m.cwd, prompt: "and tests" })).stdout, "")
     // Another session is shown it all again.
     assert.match(context(await hook(m, "claude", start(m, "s-2"))), /Keep refunds idempotent/)
+  })
+
+  test("a server that has not renamed the tool is called memory_recall, with its old argument name: session", async () => {
+    const old = await startBonez({ tool: "memory_recall" })
+    try {
+      const m = machine("acme/app")
+      writeIn(m, sample(old.url))
+      assert.match(context(await hook(m, "claude", start(m, "s-1"))), /Keep refunds idempotent/)
+      const call = old.calls().at(-1).body.params
+      assert.equal(call.name, "memory_recall")
+      assert.deepEqual(call.arguments, { session: "s-1", format: "claude_user_prompt_submit", repo: "acme/app" })
+    } finally {
+      old.close()
+    }
   })
 
   test("a credential issued without recall is never sent to the recall tool (scope refusal)", async () => {
