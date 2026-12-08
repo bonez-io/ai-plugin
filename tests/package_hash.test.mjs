@@ -20,7 +20,7 @@ import { VECTORS, materialize } from "./lib/vectors.mjs"
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = join(HERE, "..")
 const SCRIPT = join(REPO_ROOT, "bin", "bonez-package-hash.mjs")
-const TEMPLATES = join(REPO_ROOT, "skills", "creating-a-plugin", "templates")
+const TEMPLATES = join(HERE, "fixtures", "plugin-template")
 
 // Spec test vector: two files, hash computed by the algorithm in the script header.
 const VECTOR_PACKAGE_JSON = '{"name":"@example/pi-hello","exports":{".":"./dist/index.js"}}' // no trailing newline
