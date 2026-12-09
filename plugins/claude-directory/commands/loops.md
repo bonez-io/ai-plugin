@@ -1,7 +1,7 @@
 ---
 name: loops
 description: List your Bonez loops and their latest runs, show one loop, or set up a new one
-argument-hint: [loop name, or "new <job>"]
+argument-hint: "[loop name, or 'new <job>']"
 ---
 
 # /bonez:loops

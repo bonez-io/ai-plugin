@@ -1,7 +1,7 @@
 {
   "name": "bonez",
   "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "author": {
     "name": "Bonez",
     "url": "https://bonez.io"
@@ -21,6 +21,5 @@
     "mcp"
   ],
   "documentationUrl": "https://bonez.io/plugin/",
-  "supportUrl": "https://bonez.io/support/",
-  "icon": "./assets/icon.png"
+  "supportUrl": "https://bonez.io/support/"
 }

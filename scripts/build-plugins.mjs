@@ -206,14 +206,14 @@ function buildClaudeDirectory() {
     keywords: meta.keywords,
     documentationUrl: meta.documentationUrl,
     supportUrl: meta.supportUrl,
-    icon: "./assets/icon.png",
   })
   t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: meta.mcpUrl, headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": VERSION } } } })
   addAll(t, skillsFor("claude", { directory: true }))
   addAll(t, commandsFor("claude", { directory: true }))
   t.put("README.md", directoryReadme("Claude", "Claude uses Bonez", "The first time Claude uses Bonez it opens a sign-in page: use your Bonez account.", "the app's own permission prompt applies"))
   t.put("LICENSE.md", fs.readFileSync(src("LICENSE")))
-  t.put("assets/icon.png", fs.readFileSync(src("assets/bonez-icon-512.png")))
+  // The directory reads the listing icon from .claude-plugin/icon.png; plugin.json has no icon field.
+  t.put(".claude-plugin/icon.png", fs.readFileSync(src("assets/bonez-icon-512.png")))
   return t
 }
 

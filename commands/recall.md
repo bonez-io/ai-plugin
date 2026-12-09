@@ -1,7 +1,7 @@
 ---
 name: recall
 description: Show what your team saved in Bonez about this repository, a topic, or a file
-argument-hint: [topic, file or ticket]
+argument-hint: "[topic, file or ticket]"
 ---
 
 # /bonez:recall
