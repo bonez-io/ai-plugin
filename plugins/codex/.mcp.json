@@ -5,7 +5,7 @@
       "url": "https://gateway.bonez.io/mcp",
       "http_headers": {
         "x-bonez-mcp-consumer": "codex-plugin",
-        "x-bonez-plugin-version": "0.14.1"
+        "x-bonez-plugin-version": "0.15.0"
       },
       "scopes": [
         "bonez:read",
