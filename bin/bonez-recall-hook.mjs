@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { originRepo } from "./lib/git.mjs"
-import { computerConnection, fileRefs, folderVerdict, outsideNotice, recall, joined } from "./lib/system-model.mjs"
+import { computerConnection, fileRefs, folderVerdict, outsideNotice, recall, joined, signInLine } from "./lib/system-model.mjs"
 import { forgetSeen, pruneSeen, unseen } from "./lib/seen.mjs"
 import { record } from "./lib/telemetry.mjs"
 import { credentialFile } from "./lib/credential.mjs"
@@ -228,7 +228,8 @@ try {
   if (host === "claude" && name === "PostToolUse" && event.tool_name === "mcp__plugin_bonez_bonez__get_system_model_record") {
     context = () => "When a Memory states a prerequisite, preserve it in the plan. Check the source before assigning meaning to missing evidence. If this was a WorkItem and the user asked what happened, open a SessionWorkedOn neighbor or linked ticket/PR before answering. A session with only a title and status supplies attribution; use the WorkItem summary for the decision and say where the detail came from. Cite the sources in your answer."
   }
-  const trust = starting ? await codexTrustLine() : undefined
+  const trust = starting ? [await codexTrustLine(), !signedIn && signInLine()].filter(Boolean).join("\n") || undefined
+    : undefined
   if (hook) await count(hook, shown, Boolean(native) || !signedIn)
   if (context || native || trust) {
     const session = !native && context && await announced(event)

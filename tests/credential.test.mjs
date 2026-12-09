@@ -379,6 +379,17 @@ describe("hooks recall with the computer credential", () => {
     assert.match(context(opening), /recall_memories with \{"repo":"acme\/app"/)
     assert.doesNotMatch(context(opening), /standalone/i)
     assert.match(context(touch), /Use Bonez records delivered for this file/)
+    // The person is told once, at the start, that this sign-in cannot recall; a file touch does not repeat it.
+    assert.match(opening.json.systemMessage, /can save sessions but cannot recall.*\/bonez:setup/)
+    assert.equal(touch.json?.systemMessage, undefined)
+  })
+
+  test("a sign-in that can recall shows the person nothing; no sign-in at all says so", async () => {
+    const m = machine("acme/app")
+    writeIn(m, sample(bonez.url))
+    assert.equal((await hook(m, "claude", start(m, "s-2"))).json?.systemMessage, undefined)
+    const none = machine("acme/app")
+    assert.match((await hook(none, "claude", start(none, "s-3"))).json?.systemMessage ?? "", /not signed in.*\/bonez:setup/)
   })
 
   test("an expired credential with nothing to refresh it with recalls nothing", async () => {
