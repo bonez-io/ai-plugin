@@ -11,6 +11,8 @@
             "client": {
               "mode": "dcr"
             },
+            "authorizationUrl": "https://auth.bonez.io/authorize",
+            "tokenUrl": "https://auth.bonez.io/oauth/token",
             "baseScopes": [
               "bonez:read",
               "bonez:memory",

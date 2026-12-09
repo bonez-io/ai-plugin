@@ -43,8 +43,8 @@ One source tree, six generated packages. Edit the sources; never edit `plugins/`
 |---|---|---|
 | `plugins/claude` | Claude Code and Grok Build | skills, commands, hooks, `bin/`, a server URL option |
 | `plugins/claude-directory` | Anthropic's directory | skills, commands, fixed https URL; no hooks, no `bin/`; Markdown, text, JSON, YAML and images only; `LICENSE.md` |
-| `plugins/codex` | Codex | a portable root `plugin.json` with the OpenAI overlay, the `.codex-plugin` fallback, `.mcp.json` and `mcp.json`, hooks, prompts, `bin/` |
-| `plugins/openai-directory` | OpenAI's directory | skills, `plugin.json` with the listing and review cases, OAuth `mcp.json`; zip it as `bonez/` |
+| `plugins/codex` | Codex | the compatibility layout only, as 0.14.1 shipped: `.codex-plugin/plugin.json` naming `skills` and `mcpServers: ./.mcp.json`, plus `.mcp.json`, hooks (found by default discovery), prompts, `bin/`. No root `plugin.json` or `mcp.json`: a root `plugin.json` with an OpenAI overlay makes Codex ignore `.codex-plugin/plugin.json` and take MCP servers from a root `mcp.json` in the portable format instead, which needs `authorizationUrl`/`tokenUrl` on the OAuth client — this plugin's did not have them, so no server registered at all (0.15.1's bug, fixed in 0.15.2) |
+| `plugins/openai-directory` | OpenAI's directory | skills, `plugin.json` with the listing and review cases, OAuth `mcp.json` (with `authorizationUrl`/`tokenUrl`, which that portable format requires); zip it as `bonez/` |
 | `plugins/cursor` | Cursor | skills, commands (`bonez-<name>`), the rule, hooks, `bin/` |
 | `plugins/cursor-directory` | the Cursor Marketplace | skills, commands; no hooks |
 

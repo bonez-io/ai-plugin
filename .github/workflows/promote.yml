@@ -32,7 +32,7 @@ jobs:
           got="$(jq -r '.version' package.json)"
           [ "$got" = "$VERSION" ] || { echo "::error::tag v$VERSION holds plugin $got"; exit 1; }
           # The generated plugins at the tag are the ones the marketplaces serve: they must carry that version too.
-          for f in plugins/claude/.claude-plugin/plugin.json plugins/codex/plugin.json plugins/cursor/.cursor-plugin/plugin.json; do
+          for f in plugins/claude/.claude-plugin/plugin.json plugins/codex/.codex-plugin/plugin.json plugins/cursor/.cursor-plugin/plugin.json; do
             [ "$(jq -r '.version' "$f")" = "$VERSION" ] || { echo "::error::$f is not $VERSION: the tag was cut before the build was run"; exit 1; }
           done
 
