@@ -52,7 +52,6 @@ describe("one version, everywhere", () => {
   const manifests = {
     "plugins/claude/.claude-plugin/plugin.json": (m) => m.version,
     "plugins/claude-directory/.claude-plugin/plugin.json": (m) => m.version,
-    "plugins/codex/plugin.json": (m) => m.version,
     "plugins/codex/.codex-plugin/plugin.json": (m) => m.version,
     "plugins/openai-directory/plugin.json": (m) => m.version,
     "plugins/cursor/.cursor-plugin/plugin.json": (m) => m.version,
@@ -73,7 +72,6 @@ describe("one version, everywhere", () => {
     ["plugins/claude/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/claude-directory/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/codex/.mcp.json", (m) => m.mcpServers.bonez.http_headers],
-    ["plugins/codex/mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/cursor/mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/cursor-directory/mcp.json", (m) => m.mcpServers.bonez.headers],
   ]
@@ -269,18 +267,19 @@ describe("Codex", () => {
     assert.deepEqual(asks, tools.filter((t) => !t.readOnly).map((t) => t.name).sort())
     for (const t of Object.values(mcp().tools)) assert.equal(t.approval_mode, "prompt")
   })
-  test("the portable manifest, the compatibility manifest and both MCP files name the same server and client", () => {
-    const portable = json("plugins/codex/plugin.json")
-    assert.equal(portable.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json")
-    assert.equal(portable.extensions["com.openai"].hooks, "./hooks/hooks.json")
-    assert.ok(existsSync(join(REPO, "plugins/codex/hooks/hooks.json")))
+  test("the compatibility layout only: no root plugin.json or mcp.json, hooks found by default discovery", () => {
+    // developers.openai.com/codex/plugins/build: a root plugin.json with extensions["com.openai"] makes Codex use
+    // ONLY that, never merging in .codex-plugin/plugin.json, and take MCP servers from a root mcp.json in the
+    // portable format — which requires authorizationUrl/tokenUrl on a "provided" OAuth client. Ours never had them,
+    // so a root plugin.json here registered no server at all (0.15.1's bug, fixed in 0.15.2): "codex mcp login
+    // bonez" found nothing even though the plugin installed. 0.14.1 shipped the compatibility layout only; so does
+    // this build, permanently, for plugins/codex.
+    for (const f of ["plugin.json", "mcp.json"]) assert.ok(!existsSync(join(REPO, "plugins/codex", f)), `plugins/codex/${f} must not exist`)
     const legacy = json("plugins/codex/.codex-plugin/plugin.json")
     assert.equal(legacy.mcpServers, "./.mcp.json")
     assert.equal(legacy.skills, "./skills/")
-    const portableMcp = json("plugins/codex/mcp.json").mcpServers.bonez
-    assert.equal(portableMcp.type, "streamable-http")
-    assert.equal(portableMcp.url, mcp().url)
-    assert.equal(portableMcp.extensions["com.openai"].auth.client.clientId, mcp().oauth.client_id)
+    assert.ok(!("hooks" in legacy), "hooks/hooks.json is found by default discovery, named nowhere, as in 0.14.1")
+    assert.ok(existsSync(join(REPO, "plugins/codex/hooks/hooks.json")))
   })
   test("the marketplace entry points at the Codex build", () => {
     const m = json(".agents/plugins/marketplace.json")
@@ -312,6 +311,11 @@ describe("OpenAI directory", () => {
     const names = new Set(tools.map((t) => t.name))
     const cases = json(dir, "plugin.json").extensions["com.openai"].review.test_cases.positive
     for (const c of cases) for (const n of c.tools_triggered.split(",").map((s) => s.trim())) assert.ok(names.has(n), `${n} is not a public tool`)
+  })
+  test("the portable mcp.schema.json format gets authorizationUrl and tokenUrl (0.15.1's bug on plugins/codex: the format needs them, or no server is registered)", () => {
+    const auth = json(dir, "mcp.json").mcpServers.bonez.extensions["com.openai"].auth
+    assert.equal(auth.authorizationUrl, "https://auth.bonez.io/authorize")
+    assert.equal(auth.tokenUrl, "https://auth.bonez.io/oauth/token")
   })
 })
 

@@ -230,12 +230,13 @@ function codexInterface(category) {
 function buildCodex() {
   const t = new Tree()
   const shared = { name: meta.name, version: VERSION, description: meta.description, author: meta.author, homepage: meta.homepage, repository: meta.repository, license: meta.license, keywords: meta.keywords }
-  // Portable manifest (Agent Plugins) with the OpenAI overlay inline; .codex-plugin/ is the compatibility fallback.
-  t.json("plugin.json", {
-    $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-    ...shared,
-    extensions: { "com.openai": { hooks: "./hooks/hooks.json", interface: { ...codexInterface("Productivity"), logo: "./assets/icon.png", composerIcon: "./assets/icon.png" } } },
-  })
+  // The compatibility layout only (as 0.14.1 shipped), never the portable root plugin.json. developers.openai.com/
+  // codex/plugins/build: when a root plugin.json has an extensions["com.openai"] object, Codex reads ONLY that —
+  // it does not merge .codex-plugin/plugin.json in — and takes MCP servers from a root mcp.json in the portable
+  // format, which requires authorizationUrl and tokenUrl for a "provided" OAuth client. Ours has neither (only
+  // plugins/openai-directory, built for that format, does), so a root plugin.json here registers no server at
+  // all: Codex installs the plugin but "codex mcp login bonez" finds nothing (0.15.1, fixed here). hooks/hooks.json
+  // is found by Codex's own default discovery, the same as 0.14.1, which named no "hooks" key either.
   t.json(".codex-plugin/plugin.json", { ...shared, skills: "./skills/", mcpServers: "./.mcp.json", interface: codexInterface("Productivity") })
   // The Codex-native server entry: the pinned CLI client, the callback, the headers and a prompt before every write.
   t.json(".mcp.json", {
@@ -247,18 +248,6 @@ function buildCodex() {
         scopes: meta.scopes,
         oauth: { client_id: meta.oauthClientId, callback_port: 8787, callback_url: "http://localhost:8787/callback" },
         tools: Object.fromEntries(writeTools.map((n) => [n, { approval_mode: "prompt" }])),
-      },
-    },
-  })
-  // The portable entry, for a Codex that reads the Agent Plugins layout.
-  t.json("mcp.json", {
-    $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-    mcpServers: {
-      bonez: {
-        type: "streamable-http",
-        url: meta.mcpUrl,
-        headers: { "x-bonez-mcp-consumer": "codex-plugin", "x-bonez-plugin-version": VERSION },
-        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "provided", clientId: meta.oauthClientId, tokenEndpointAuthMethod: "none" }, baseScopes: meta.scopes } } },
       },
     },
   })
@@ -289,14 +278,17 @@ function buildOpenAiDirectory() {
     extensions: { "com.openai": listing },
   })
   // Platform rejects custom MCP headers, so this one sends none. DCR is explicit: leaving it implicit makes Platform
-  // send a client-id-metadata client, which the Bonez sign-in does not accept.
+  // send a client-id-metadata client, which the Bonez sign-in does not accept. The portable mcp.schema.json format
+  // (developers.openai.com/codex/plugins/build) requires authorizationUrl and tokenUrl on the OAuth client; without
+  // them Codex registers no server at all (the bug fixed in plugins/codex, which does not use this format). Bonez's
+  // own Auth0 tenant publishes them at /.well-known/openid-configuration.
   t.json("mcp.json", {
     $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
     mcpServers: {
       bonez: {
         type: "streamable-http",
         url: meta.mcpUrl,
-        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, baseScopes: meta.scopes } } },
+        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, authorizationUrl: meta.oauthAuthorizationUrl, tokenUrl: meta.oauthTokenUrl, baseScopes: meta.scopes } } },
       },
     },
   })

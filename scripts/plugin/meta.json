@@ -16,5 +16,7 @@
   "gateway": "https://gateway.bonez.io",
   "mcpUrl": "https://gateway.bonez.io/mcp",
   "oauthClientId": "qFX0bzskdcDBhbJaBBwGoiLN5yWkBrMm",
+  "oauthAuthorizationUrl": "https://auth.bonez.io/authorize",
+  "oauthTokenUrl": "https://auth.bonez.io/oauth/token",
   "scopes": ["bonez:read", "bonez:memory", "bonez:write"]
 }
