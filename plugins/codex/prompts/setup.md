@@ -1,6 +1,6 @@
 ---
 description: Sign this computer in to Bonez and turn session saving on or off
-argument-hint: status | login | enable | disable
+argument-hint: "status | login | enable | disable"
 ---
 
 # /prompts:setup

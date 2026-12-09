@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bonez",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "Bring your organization's System Model into ChatGPT and Codex. Search connected code, tickets, pull requests, documents and people; query how they connect; find who owns something and whether it was done before; recall the memories and rules your team saved and save new ones when you ask; and manage Bonez loops, agents, sessions, skills and approvals. Requires a Bonez account and an organization with indexed data. Available records and actions depend on your account's access and the organization's configuration. This public package connects to Bonez Cloud. Session saving and automatic recall are not part of it; they are in the full plugin from the repository.",
   "author": {
     "name": "Bonez",

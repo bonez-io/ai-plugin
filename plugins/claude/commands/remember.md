@@ -1,7 +1,7 @@
 ---
 name: remember
 description: Save a fact, rule, decision or gotcha to your team's Bonez memory
-argument-hint: <what to remember>
+argument-hint: "<what to remember>"
 ---
 
 # /bonez:remember

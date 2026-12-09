@@ -1,6 +1,6 @@
 {
   "name": "@bonez-io/opencode",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "Bonez for OpenCode: the Bonez System Model tools, skills and commands, team context at session start, and session saving.",
   "license": "MIT",
   "type": "module",
