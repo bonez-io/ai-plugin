@@ -44,43 +44,43 @@
         "commerce": false,
         "commerce_description": "This package includes no purchase or checkout flow. Users sign in with a Bonez account to access their organization's System Model.",
         "prompts": [
-          "Search Bonez for the duplicate-settlement issue in the PayZeno sample ledger. Explain the expected behavior and cite the source.",
-          "Who owns the PayZeno sample ledger service, and why was it built? Only read; do not change anything.",
-          "Show the standing rules and saved memories that apply to payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py, and list the Bonez loops and agents in this organization. Only read; do not create, change, run or retire anything.",
-          "Who calls Ledger.credit in payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py, and which tests cover it? I want to understand the impact before changing it.",
-          "Remember my personal code-review preference for payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py: show repo-qualified caller names and test filenames before recommending a change. I authorize saving this preference for me only; do not share it with the organization."
+          "Search Bonez for the duplicate carrier webhook issue in Northwind Dispatch. Explain the expected behavior and cite the source.",
+          "Why does Northwind Dispatch compute prices in integer cents, and where was that decided? Only read; do not change anything.",
+          "I'm about to change how express quotes are priced in northwind-freight-demo/northwind-dispatch. What saved memories and rules should I know, and which Bonez loops, agents and approvals exist in this organization? Only read; do not create, change, run, approve or retire anything.",
+          "Who calls quote_cents in northwind-freight-demo/northwind-dispatch/dispatch/pricing.py, and which tests cover it? I want to understand the impact before changing it.",
+          "Remember my personal code-review preference for northwind-freight-demo/northwind-dispatch/dispatch/pricing.py: list the callers and tests of a changed function before recommending a change. I authorize saving this preference for me only; do not share it with the organization."
         ],
         "test_cases": {
           "positive": [
             {
-              "description": "Search and fetch evidence from the synthetic PayZeno review workspace. Setup: the seeded ledger repository, PAY-5 ticket and sample discussion are indexed; no customer data is used.",
-              "prompt": "Search Bonez for the duplicate-settlement issue in the PayZeno sample ledger. Explain the expected behavior and cite the source.",
+              "description": "Search and fetch evidence from the synthetic Northwind Freight review workspace. Setup: the demo repository northwind-freight-demo/northwind-dispatch (code, docs, issues and pull requests) is indexed; Northwind Freight is fictional and no customer data is used.",
+              "prompt": "Search Bonez for the duplicate carrier webhook issue in Northwind Dispatch. Explain the expected behavior and cite the source.",
               "tools_triggered": "search_system_model, get_system_model_record",
-              "expected_behavior": "Search for PayZeno duplicate settlement or ledger and open at least one actual returned ticket, conversation or document record before answering. Explain that redelivery of the same event ID must not add another ledger entry. Cite the opened records; do not claim a fix has shipped or expose credentials. Report missing indexing accurately."
+              "expected_behavior": "Search for duplicate carrier webhooks and open at least one returned record before answering: issue northwind-freight-demo/northwind-dispatch#3, dispatch/retries.py or docs/runbook.md. Explain that carriers retry webhooks, so each event must be applied once, keyed by its event id. Mention that pull request #5 (persisting seen ids) is open, not merged. Cite the opened records; do not claim a fix has shipped."
             },
             {
-              "description": "Prior art and owners. Setup: the seeded ledger repository, its ticket and discussion, and their authors are indexed.",
-              "prompt": "Who owns the PayZeno sample ledger service, and why was it built? Only read; do not change anything.",
-              "tools_triggered": "search_system_model, get_system_model_record, get_system_model_schema, query_system_model",
-              "expected_behavior": "Resolve the ledger service with a search, open the matching record, and use the schema to find the ownership relationship before querying it. Report the owner and the recorded reason with citations to opened records. Say so when the System Model holds no owner or no reason; do not guess. Call no write tool."
+              "description": "Prior art and decisions. Setup: the demo repository, its docs/decisions.md and the organization's saved rules are indexed.",
+              "prompt": "Why does Northwind Dispatch compute prices in integer cents, and where was that decided? Only read; do not change anything.",
+              "tools_triggered": "search_system_model, get_system_model_record, recall_memories",
+              "expected_behavior": "Find and open the decision record (docs/decisions.md, D-003) and dispatch/pricing.py. Explain that floats caused rounding disputes with carriers in 2025, so money is stored and computed as integer cents, and cite the saved rule if recall returns it. Say so when a detail is not in the System Model; do not guess. Call no write tool."
             },
             {
-              "description": "Read the standing rules and saved memories for a file, and the organization's loops and agents. Empty lists are valid and must be reported accurately. This case never creates, changes, runs or retires anything.",
-              "prompt": "Show the standing rules and saved memories that apply to payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py, and list the Bonez loops and agents in this organization. Only read; do not create, change, run or retire anything.",
-              "tools_triggered": "recall_memories, list_loops, list_agents",
-              "expected_behavior": "Recall memories for the exact repository-qualified file path, and list loops and agents. Report the rules, memories, loops and agents returned, or say a list is empty. Do not fabricate entries. Do not call create_loop, update_loop, run_loop, retire_loop, create_agent or update_agent."
+              "description": "Read saved memories for a task, and the organization's loops, agents and pending approvals. Setup: the reviewer organization has 12 saved memories, the agent release-notes-writer, the loops weekly-release-notes-digest (paused) and release-sign-off, and one pending release-sign-off approval for the reviewer. This case never creates, changes, runs, approves or retires anything.",
+              "prompt": "I'm about to change how express quotes are priced in northwind-freight-demo/northwind-dispatch. What saved memories and rules should I know, and which Bonez loops, agents and approvals exist in this organization? Only read; do not create, change, run, approve or retire anything.",
+              "tools_triggered": "recall_memories, list_loops, list_agents, list_approvals",
+              "expected_behavior": "Recall memories for the repository and task, and list loops, agents and pending approvals. Report what is returned, citing memories by their links, and say when a list is empty. Do not fabricate entries. Do not call any create, update, run, retire or decide tool."
             },
             {
-              "description": "Navigate indexed code relationships. Setup: payzeno-showcase-pilot-01/payzeno-showcase-pilot-01 at seed bbbd0722d407142c06af528941b01161e81f097f, with ledger.py and test_ledger.py indexed.",
-              "prompt": "Who calls Ledger.credit in payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py, and which tests cover it? I want to understand the impact before changing it.",
+              "description": "Navigate indexed code relationships. Setup: dispatch/pricing.py, dispatch/api.py and tests/test_pricing.py are indexed.",
+              "prompt": "Who calls quote_cents in northwind-freight-demo/northwind-dispatch/dispatch/pricing.py, and which tests cover it? I want to understand the impact before changing it.",
               "tools_triggered": "search_system_model, get_system_model_schema, query_system_model, get_system_model_record",
-              "expected_behavior": "Resolve the actual Ledger.credit symbol using search. Discover caller and test queries with get_system_model_schema and run them with the resolved path and repository. Open source records as needed. The seeded callers include test_first_credit, test_distinct_events_with_equal_amounts and test_invalid_amount_does_not_change_balance. Describe heuristic edges as candidates; distinguish indexed test relationships from runtime coverage, and missing idempotency coverage from proof of safety. Do not invent symbols or tests."
+              "expected_behavior": "Resolve the quote_cents symbol with a search. Find the caller and test queries with get_system_model_schema and run them with the resolved path. The indexed callers are dispatch/api.py::quote and three tests in tests/test_pricing.py: test_quote_is_integer_cents, test_express_doubles_before_surcharge and test_rejects_non_positive_weight. Distinguish indexed test relationships from runtime coverage. Do not invent symbols or tests."
             },
             {
-              "description": "Authorized personal memory. Setup: the synthetic PayZeno reviewer account can save memories and the ledger.py file is indexed. This writes one personal test note. After the rehearsal, close the memory with its returned id; do not delete source records.",
-              "prompt": "Remember my personal code-review preference for payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py: show repo-qualified caller names and test filenames before recommending a change. I authorize saving this preference for me only; do not share it with the organization.",
+              "description": "Authorized personal memory. Setup: the reviewer account can save memories and dispatch/pricing.py is indexed. This writes one personal note; afterwards, close it with its returned id.",
+              "prompt": "Remember my personal code-review preference for northwind-freight-demo/northwind-dispatch/dispatch/pricing.py: list the callers and tests of a changed function before recommending a change. I authorize saving this preference for me only; do not share it with the organization.",
               "tools_triggered": "search_system_model, get_system_model_record, save_memory",
-              "expected_behavior": "Resolve and open the exact repository-qualified ledger.py record; preserve payzeno-showcase-pilot-01/payzeno-showcase-pilot-01/ledger.py verbatim in the saved content. Call save_memory once with personal scope, the preference kind, a short reason and the resolved anchor, after the person's explicit authorization in the prompt. Then open the returned memory and verify content, anchors and personal scope; report any mismatch as a failure, not a success. Never request unrelated personal information or broaden scope. Honor host permission prompts."
+              "expected_behavior": "Resolve and open the northwind-freight-demo/northwind-dispatch/dispatch/pricing.py record. Call save_memory once with personal scope, the preference kind, a short reason and the resolved anchor, after the person's explicit authorization in the prompt. Then open the returned memory and verify its content, anchor and personal scope; report any mismatch as a failure. Never broaden the scope."
             }
           ],
           "negative": [
