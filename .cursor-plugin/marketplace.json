@@ -6,13 +6,13 @@
   },
   "metadata": {
     "description": "Official Bonez plugin for AI coding tools. Your organization's System Model, memories and loops, over MCP.",
-    "version": "0.15.0"
+    "version": "0.15.1"
   },
   "plugins": [
     {
       "name": "bonez",
       "source": "plugins/cursor",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "logo": "assets/logo.svg",
       "category": "productivity",
       "license": "MIT",

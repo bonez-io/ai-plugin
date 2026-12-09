@@ -163,3 +163,13 @@ export async function recall(host, { session, event, prompt, cwd, refs }, creden
     }
   } catch { /* optional feature, including auth refusal and deadline */ }
 }
+
+// Said to the person (not the agent) at a session's start when this computer cannot recall: never signed in to
+// Bonez, or signed in with a credential that can only save sessions. Without it recall is silently missing.
+export function signInLine(credential = readCredential(), env = process.env) {
+  if (env.BONEZ_TOKEN || env.BONEZ_API_KEY || env.BONEZ_SYSTEM_MODEL === "0") return
+  if (credential && hasScope(credential, SCOPE_READ)) return
+  return credential
+    ? "Bonez: this computer's sign-in can save sessions but cannot recall your team's memory. Run /bonez:setup to sign in again."
+    : "Bonez: this computer is not signed in, so your team's memory is not recalled. Run /bonez:setup to sign in."
+}
