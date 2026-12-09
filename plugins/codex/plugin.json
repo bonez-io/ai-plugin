@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bonez",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
   "author": {
     "name": "Bonez",
