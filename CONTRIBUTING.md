@@ -35,7 +35,7 @@ One source tree, six generated packages. Edit the sources; never edit `plugins/`
 | `bin/` | the shared code: hook helpers, sign-in, session saving |
 | `opencode/` | the OpenCode plugin (an npm package) |
 | `assets/`, `LICENSE`, `package.json` | icons, licence, and **the one version**, stamped into every manifest |
-| `scripts/plugin/` | what differs per harness: `meta.json` (name, description, links, sign-in client), `public-tools.json` (the 28 public tools, which Codex asks about), `codex/` and `cursor/` hook wiring and templates, `openai/metadata.json` (the OpenAI listing and review cases) |
+| `scripts/plugin/` | what differs per harness: `meta.json` (name, description, links, sign-in client), `public-tools.json` (the 29 public tools, which Codex asks about), `codex/` and `cursor/` hook wiring and templates, `openai/metadata.json` (the OpenAI listing and review cases) |
 
 `node scripts/build-plugins.mjs` writes:
 

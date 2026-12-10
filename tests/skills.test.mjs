@@ -1,4 +1,4 @@
-// The skills and commands: the five skills and four commands, written for the 28 public tools.
+// The skills and commands: the five skills and four commands, written for the 29 public tools.
 //
 // Each skill description leads with when to use it and stays short and YAML-safe. Nothing names a removed tool,
 // and the wording is safe to ship in a directory build: no instruction to prefer Bonez, no mention of hooks, no
@@ -18,7 +18,7 @@ const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
 const PUBLIC_TOOLS = [
   "search_system_model", "get_system_model_record", "query_system_model", "get_system_model_schema",
   "recall_memories", "save_memory", "close_memory",
-  "list_loops", "get_loop", "get_loop_run", "create_loop", "update_loop", "run_loop", "retire_loop",
+  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "create_loop", "update_loop", "run_loop", "retire_loop",
   "list_agents", "get_agent", "create_agent", "update_agent",
   "list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session",
   "list_skills", "get_skill", "save_skill",
@@ -93,7 +93,7 @@ describe("the skill set", () => {
 
   test("every public tool is covered by some skill, except the ones about sessions and saved skills", () => {
     const all = Object.keys(SKILLS).map(skillText).join("\n")
-    const outside = new Set(["list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session", "list_skills", "get_skill", "save_skill", "get_loop", "update_loop", "retire_loop", "get_agent", "update_agent", "get_loop_run"])
+    const outside = new Set(["list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session", "list_skills", "get_skill", "save_skill", "get_loop", "update_loop", "retire_loop", "get_agent", "update_agent", "get_loop_run", "get_loop_catalog"])
     for (const tool of PUBLIC_TOOLS.filter((t) => !outside.has(t))) assert.ok(all.includes(`\`${tool}\``), `no skill names ${tool}`)
   })
 
