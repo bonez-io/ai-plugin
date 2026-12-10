@@ -24,6 +24,9 @@
         "close_memory": {
           "approval_mode": "prompt"
         },
+        "save_loop_gap": {
+          "approval_mode": "prompt"
+        },
         "create_loop": {
           "approval_mode": "prompt"
         },
