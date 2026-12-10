@@ -2,9 +2,34 @@
 
 [Bonez](https://bonez.io) keeps your organization's System Model: its connected model of code, tickets, people, services, agents and what they learned. This plugin brings it into the coding agent you already use, over MCP: search, memories and rules, loops, and optional saving of your coding sessions.
 
-Works with Claude Code (and Grok Build, which reads Claude Code plugins), Codex, Cursor and OpenCode, against Bonez's cloud or your own Bonez server.
+Works with Claude Code (and Grok Build, which reads Claude Code plugins), Codex, Cursor and OpenCode, against Bonez's cloud or your own Bonez server. The MCP server alone works in the Claude app, ChatGPT, VS Code and any MCP client.
 
 ## Install
+
+[![Add to Claude](https://img.shields.io/badge/Add_to-Claude-D97757?style=for-the-badge)][add-claude]
+[![Add to Cursor](https://img.shields.io/badge/Add_to-Cursor-000000?style=for-the-badge)][add-cursor]
+[![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?style=for-the-badge)][add-vscode]
+
+The Bonez MCP server is `https://gateway.bonez.io/mcp`. It signs you in with OAuth on first use; no key is needed.
+
+| Client | Install |
+| --- | --- |
+| Every tool on this computer | `curl -fsSL https://gateway.bonez.io/mcp/install.sh \| sh` (Windows: `irm https://gateway.bonez.io/mcp/install.ps1 \| iex`) |
+| Claude app (chat, Cowork) | [Add to Claude][add-claude], then Connect |
+| Claude Code | `claude plugin install bonez --marketplace https://github.com/bonez-io/ai-plugin#stable` |
+| ChatGPT | [Plugins][add-chatgpt] > **+** > **Add custom MCP server**, with the URL above and OAuth |
+| Codex | `codex plugin marketplace add bonez-io/ai-plugin --ref stable && codex plugin add bonez@bonez` |
+| Cursor | [Add to Cursor][add-cursor] (MCP server), or the full plugin below |
+| OpenCode 2 | `{ "plugins": ["@bonez-io/opencode"] }` in `opencode.json` |
+| VS Code | [Install in VS Code][add-vscode] |
+| Grok Build | reads Claude Code plugins |
+| Any MCP client | a remote (streamable HTTP) server at the URL above |
+
+<!-- Swap add-claude and add-chatgpt to the directory listing URLs when approved. -->
+[add-claude]: https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Bonez&connectorUrl=https%3A%2F%2Fgateway.bonez.io%2Fmcp
+[add-chatgpt]: https://chatgpt.com/plugins
+[add-cursor]: https://cursor.com/install-mcp?name=bonez&config=eyJ1cmwiOiJodHRwczovL2dhdGV3YXkuYm9uZXouaW8vbWNwIiwiaGVhZGVycyI6eyJ4LWJvbmV6LW1jcC1jb25zdW1lciI6ImN1cnNvciJ9LCJhdXRoIjp7IkNMSUVOVF9JRCI6InFGWDBienNrZGNEQmhiSmFCQndHb2lMTjV5V2tCck1tIiwic2NvcGVzIjpbImJvbmV6OnJlYWQiLCJib25lejptZW1vcnkiLCJib25lejp3cml0ZSJdfX0%3D
+[add-vscode]: https://vscode.dev/redirect/mcp/install?name=bonez&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fgateway.bonez.io%2Fmcp%22%7D
 
 The easiest way is your server's install page, for example <https://gateway.bonez.io/mcp/install>. It shows one command for your computer, installs into every tool it finds, and opens one sign-in in the browser. Session saving is offered right after.
 
