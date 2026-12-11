@@ -6,12 +6,12 @@ import { PUBLIC_TOOL_NAMES, TOOLS } from "../lib/contract.mjs"
 const rpc = (gw, body, headers = {}) =>
   fetch(`${gw.url}/mcp`, { method: "POST", headers: { authorization: `Bearer ${gw.token}`, "content-type": "application/json", accept: "application/json", ...headers }, body: JSON.stringify(body) })
 
-test("the stub serves exactly the 30 public tools, each with a title and the three hints", async () => {
+test("the stub serves exactly the 31 public tools, each with a title and the three hints", async () => {
   const gw = await startGateway()
   try {
     const res = await rpc(gw, { jsonrpc: "2.0", id: 1, method: "tools/list" })
     const { tools } = (await res.json()).result
-    assert.equal(tools.length, 30)
+    assert.equal(tools.length, 31)
     assert.deepEqual(tools.map((t) => t.name), PUBLIC_TOOL_NAMES)
     for (const t of tools) {
       assert.ok(t.title, `${t.name} has a title`)

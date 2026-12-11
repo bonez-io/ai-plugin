@@ -63,7 +63,7 @@ by default the Bonez tools are direct tools), `EVAL_TMPDIR`.
 
 ### Against a real gateway
 
-By default each run starts its own stub gateway (`lib/gateway.mjs`): the 30 public tools with their annotations, the
+By default each run starts its own stub gateway (`lib/gateway.mjs`): the 31 public tools with their annotations, the
 repositories route the plugin's organization check uses, and the session import routes, all answering from
 `seed/org.json`. Its log is the ground truth for what reached Bonez, including what the plugin's hooks asked for on
 their own.
