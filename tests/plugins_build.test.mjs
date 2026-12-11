@@ -216,11 +216,11 @@ describe("the directory rules", () => {
 })
 
 describe("the public tool list the builds use", () => {
-  test("28 tools, unique, verb-first, plain names of at most 64 characters, each a read or a write", () => {
-    assert.equal(tools.length, 28)
-    assert.equal(new Set(tools.map((t) => t.name)).size, 28)
+  test("30 tools, unique, verb-first, plain names of at most 64 characters, each a read or a write", () => {
+    assert.equal(tools.length, 30)
+    assert.equal(new Set(tools.map((t) => t.name)).size, 30)
     for (const t of tools) {
-      assert.match(t.name, /^(search|get|query|recall|save|close|list|create|update|run|retire|start|send_to|stop|decide)_[a-z_]+$/, t.name)
+      assert.match(t.name, /^(search|get|query|recall|save|close|list|create|update|run|retire|start|send_to|stop|decide|cancel)_[a-z_]+$/, t.name)
       assert.ok(t.name.length <= 64)
       assert.equal(typeof t.readOnly, "boolean")
       assert.equal(typeof t.destructive, "boolean")

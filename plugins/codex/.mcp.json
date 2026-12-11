@@ -33,6 +33,9 @@
         "run_loop": {
           "approval_mode": "prompt"
         },
+        "cancel_loop_run": {
+          "approval_mode": "prompt"
+        },
         "retire_loop": {
           "approval_mode": "prompt"
         },
