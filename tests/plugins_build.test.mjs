@@ -216,9 +216,9 @@ describe("the directory rules", () => {
 })
 
 describe("the public tool list the builds use", () => {
-  test("31 tools, unique, verb-first, plain names of at most 64 characters, each a read or a write", () => {
-    assert.equal(tools.length, 31)
-    assert.equal(new Set(tools.map((t) => t.name)).size, 31)
+  test("32 tools, unique, verb-first, plain names of at most 64 characters, each a read or a write", () => {
+    assert.equal(tools.length, 32)
+    assert.equal(new Set(tools.map((t) => t.name)).size, 32)
     for (const t of tools) {
       assert.match(t.name, /^(search|get|query|recall|save|close|list|create|update|run|retire|start|send_to|stop|decide|cancel)_[a-z_]+$/, t.name)
       assert.ok(t.name.length <= 64)
