@@ -60,9 +60,13 @@ const fresh = (health) => ({
   outbox: [...(health?.outbox ?? [])],
 })
 
-// A refused sign-in (401 or 403, or the plugin's own "needs a new sign-in") versus anything that may pass.
-export function failureKind({ status, message } = {}) {
-  if (status === 401 || status === 403 || (typeof message === "string" && message.includes(RECONNECT))) return "refresh_rejected"
+// A refused sign-in versus anything that may pass. 401 and 403 mean a refused sign-in only from Bonez's own server (the
+// token refresh, the presign and the complete call). The same status from the presigned storage upload (`step` is
+// "upload") is the storage service refusing that one expired or malformed upload URL: the next upload gets a new one, so
+// it is a transient upload error and never asks the person to sign in again.
+export function failureKind({ status, message, step } = {}) {
+  if (typeof message === "string" && message.includes(RECONNECT)) return "refresh_rejected"
+  if ((status === 401 || status === 403) && step !== "upload") return "refresh_rejected"
   return "upload_transient"
 }
 

@@ -9,7 +9,7 @@ import { createServer } from "node:http"
 import { createServer as createTlsServer } from "node:https"
 
 export function startStubGateway({ tls } = {}) {
-  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [], orgRepos: [], imports: [], telemetry: [], forbidden: [] }
+  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [], orgRepos: [], imports: [], telemetry: [], forbidden: [], discovery: [] }
   // The live-session routes answer with these; a test sets them to replay an old gateway (403).
   // `pairing` drives the connect flow's two public routes: each poll of /connect/pairing-result takes
   // the next of `steps` (the last one repeats); `sessions` is the answer, its key returned once.
@@ -22,7 +22,7 @@ export function startStubGateway({ tls } = {}) {
     // (not at most 20 ids of 32 lowercase hex) is refused 422, so a test fails on it. The caller's whole import history
     // (GET /api/import) is closed to upload credentials: any such request is recorded in calls.forbidden and refused 403.
     // Telemetry counts are recorded in calls.telemetry (204).
-    imports: null, presignStatus: 200, completeStatus: 200,
+    imports: null, presignStatus: 200, completeStatus: 200, putStatus: 200,
     pairing: { create: 201, join: 200, steps: ["waiting"], sessions: null, code: "K7QM-4XPA", secret: "s3cret-poll-token" },
   }
   let uploadSeq = 0
@@ -33,6 +33,8 @@ export function startStubGateway({ tls } = {}) {
     req.on("end", () => {
       const body = Buffer.concat(chunks)
       const origin = base()
+      // A sign-in refresh starts by asking where to refresh: recorded, so a test can show none was attempted.
+      if (req.url.startsWith("/.well-known/") || req.url.startsWith("/oauth")) calls.discovery.push(req.url)
 
       if (req.method === "POST" && req.url === "/api/import/presign" && answers.presignStatus !== 200) {
         calls.presign.push({ headers: { ...req.headers }, body: JSON.parse(body.toString("utf8") || "{}"), refused: answers.presignStatus })
@@ -67,7 +69,7 @@ export function startStubGateway({ tls } = {}) {
       const putMatch = req.url.match(/^\/put\/([^/]+)$/)
       if (req.method === "PUT" && putMatch) {
         calls.put.push({ headers: { ...req.headers }, body, uploadId: putMatch[1] })
-        res.writeHead(200)
+        res.writeHead(answers.putStatus)
         res.end()
         return
       }

@@ -8,7 +8,9 @@ const PAUSED_LINE =
 // waits for its sign-in.
 //
 // `takeNotices` returns the capture-health notices nobody has shown yet ({ kind, state, text }); each one is handed
-// out once, to whichever session builds its context first, so an incident is told once however many sessions run.
+// out once, to whichever main session builds its context first, so an incident is told once however many sessions run.
+// A delegated (child) session never takes one: it has no one to tell, and the notice would be lost to the person.
+// When a session cannot be told apart (OpenCode does not answer), the notice stays for the next context.
 export async function registerOnboarding(ctx, capturePaused = () => false, takeNotices = () => []) {
   const told = new Set()
   const needsSignIn = async () => {
@@ -19,9 +21,24 @@ export async function registerOnboarding(ctx, capturePaused = () => false, takeN
       return false
     }
   }
+  const roots = new Map()
+  const isRoot = async sessionID => {
+    if (roots.has(sessionID)) return roots.get(sessionID)
+    if (typeof ctx.session.get !== "function") return true
+    try {
+      const info = await ctx.session.get({ sessionID })
+      if (!info) return false
+      const root = !info.parentID
+      roots.set(sessionID, root)
+      if (roots.size > 300) roots.delete(roots.keys().next().value)
+      return root
+    } catch {
+      return false
+    }
+  }
   await ctx.session.hook("context", async ({ sessionID, system }) => {
     let notices = []
-    try { notices = takeNotices() } catch { /* advisory */ }
+    try { if (await isRoot(sessionID)) notices = takeNotices() } catch { /* advisory */ }
     const reconnect = capturePaused()
     // The pause line already says it for a refused sign-in.
     for (const { kind, text } of notices) {

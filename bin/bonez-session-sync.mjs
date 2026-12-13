@@ -1769,7 +1769,8 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   } catch (err) {
     const failure = describeFailure(step, err.host ?? host, err)
     outcome.reason = "upload_failed"
-    recordAttempt({ ok: false, ...failure, kind: failureKind({ status: err?.status, message: String(err?.message ?? "") }) }, { agent })
+    outcome.kind = failureKind({ step, status: err?.status, message: String(err?.message ?? "") })
+    recordAttempt({ ok: false, ...failure, kind: outcome.kind }, { agent })
     await log(`upload: session=${dedupKey} agent=${agent} ${failure.step} to ${failure.host} failed — ${failure.detail}`)
     return
   }
@@ -2308,6 +2309,7 @@ function describeFailure(step, host, err) {
   if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code ?? "")) short = "certificate check failed"
   else if (/ENOTFOUND|EAI_AGAIN/.test(code ?? "")) short = "server not found"
   else if (/ECONN|ETIMEDOUT|UND_ERR/.test(code ?? "")) short = "could not reach the server"
+  else if (step === "upload" && (err?.status === 401 || err?.status === 403)) short = "the upload address was refused"
   else if (err?.status === 401 || err?.status === 403 || /^refresh failed/.test(message)) short = "sign-in refused"
   return { step, host, detail: code && code !== message ? `${code}: ${message}` : message, short }
 }
@@ -2355,12 +2357,23 @@ function recordAttempt(attempt, { agent, now } = {}) {
   }, { agent, now })
 }
 
+// The sign-in's current token, only when it is still good: never refreshed, never written. `status` uses it, so looking
+// at the state of capture cannot rotate or revoke a refresh token. A token that has run out, or a sign-in marked for
+// reconnecting, simply means no request now.
+function heldBearer(cfg, gatewayUrl, now) {
+  if (cfg.apiKey) return cfg.apiKey
+  const held = readCredential()
+  if (!held || held.reconnect_required || held.server !== new URL(gatewayUrl).origin) return undefined
+  if (held.expires_at && Date.parse(held.expires_at) - now < 60_000) return undefined
+  return held.token
+}
+
 // Asks the server what became of the uploads this computer was told were accepted: POST /api/import/status with
 // { upload_ids } (this computer's own pending ids for the current sign-in, at most 20, each 32 lowercase hex), answered
 // with [{ upload_id, state }] for that sign-in's own uploads. At most every few minutes and only while some are
 // unconfirmed. A server that does not answer, or does not allow it, changes nothing: only an explicit "failed" or a
 // long "still processing" is an incident.
-async function checkIngestion(cfg, gatewayUrl, { agent, now = Date.now(), timeoutMs = 4_000 } = {}) {
+async function checkIngestion(cfg, gatewayUrl, { agent, now = Date.now(), timeoutMs = 4_000, refresh = true } = {}) {
   try {
     const scope = healthScope()
     if (!scope) return
@@ -2372,7 +2385,8 @@ async function checkIngestion(cfg, gatewayUrl, { agent, now = Date.now(), timeou
     if (!ids.length) return
     let rows
     try {
-      const bearer = await resolveBearer(cfg, gatewayUrl)
+      const bearer = refresh ? await resolveBearer(cfg, gatewayUrl) : heldBearer(cfg, gatewayUrl, now)
+      if (!bearer) return
       const res = await fetch(`${gatewayUrl}/api/import/status`, {
         method: "POST", redirect: "error", headers: httpHeaders(bearer, { "content-type": "application/json" }),
         body: JSON.stringify({ upload_ids: ids }), signal: AbortSignal.timeout(timeoutMs),
@@ -3839,7 +3853,7 @@ async function cmdStatus() {
     `  last successful upload: ${lastOk ? when(lastOk) : "never"}`,
     `  log:      ${logFilePath()}`,
   )
-  await checkIngestion(cfg, gatewayBaseUrl())
+  await checkIngestion(cfg, gatewayBaseUrl(), { refresh: false })
   const health = readHealth(healthScope())
   lines.push(`  capture health: ${Object.keys(health.incidents ?? {}).length ? "" : "no open incident"}`.trimEnd(),
     ...describeIncidents(health, when).map((line) => `    - ${line}`))

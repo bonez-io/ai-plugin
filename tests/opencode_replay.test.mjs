@@ -85,8 +85,9 @@ test("applying is bounded, resumable and finishes; a second pass adds nothing, w
 
   const second = await replayOpenCode({ directory: capture.project, apply: true, limit: 3, now: NOW, exec: cli.exec, store })
   assert.equal(second.alreadyChecked, 3)
+  assert.equal(second.remaining, 2)
   const third = await replayOpenCode({ directory: capture.project, apply: true, limit: 3, now: NOW, exec: cli.exec, store })
-  assert.equal(third.remaining, 0)
+  assert.equal(third.remaining, 1, "sessions never tried come first; the ones that could not be concluded wait their turn")
   assert.equal(uploads() - start, 2, "exactly the sessions with delegation evidence were sent, each once")
   const sent = capture.conversations().slice(-2)
   assert.deepEqual(sent.map(c => c.sessionId).sort(), [ids.r1, ids.r4].sort())
@@ -99,12 +100,97 @@ test("applying is bounded, resumable and finishes; a second pass adds nothing, w
   const again = await replayOpenCode({ directory: capture.project, apply: true, now: NOW, exec: cli.exec, store })
   assert.equal(uploads() - start, 2, "second pass: no duplicate upload")
   assert.equal(again.result.sent, 0)
-  assert.equal(cli.exports() - reads, 1, "only the session whose export failed was tried again")
+  assert.equal(again.remaining, 0)
+  assert.equal(cli.exports() - reads, 2, "only the two sessions that could not be concluded (an unreadable export, a repository outside the organization) were tried again")
+  assert.deepEqual(Object.keys(store.read().done).sort(), [ids.r1, ids.child, ids.r2, ids.r4, ids.fork, ids.amb].sort(), "only conclusive results are remembered")
 
   const recheck = await replayOpenCode({ directory: capture.project, apply: true, recheck: true, now: NOW, exec: cli.exec, store })
   assert.equal(uploads() - start, 2, "even with the checkpoint ignored, nothing is sent twice")
   assert.equal(recheck.result.already_current, 2)
   assert.equal(recheck.result.sent, 0)
+})
+
+const once = (cli, extra = {}) => replayOpenCode({ directory: capture.project, apply: true, now: NOW, exec: cli.exec, store, ...extra })
+const remembered = (ids) => ({
+  done: Object.keys(store.read()?.done ?? {}).filter(id => ids.includes(id)),
+  tried: Object.keys(store.read()?.tried ?? {}).filter(id => ids.includes(id)),
+})
+
+test("only a conclusive result is remembered: anything that depends on something that can change is read again", async () => {
+  const [unreadable, scoped, partial, unknownOrg] = ["p", "q", "w", "z"].map(sid)
+  const elsewhere = join(capture.root, "elsewhere")
+  const child = sid("y")
+  const tree = (withChild) => [
+    session(unreadable, [user("a"), turn(create(51))]),
+    session(scoped, [user("b"), turn(create(52))], { directory: elsewhere }),
+    session(partial, [user("c"), turn(create(53), subagent(child))]),
+    ...(withChild ? [session(child, [turn(create(54))], { info: { parentID: partial, outcome: "succeeded" } })] : []),
+    session(unknownOrg, [user("d"), turn(create(55))]),
+  ]
+  const failing = new Set([unreadable])
+  const first = fakeCli(tree(false), { failExport: failing })
+
+  // The folder of one session is outside the capture scope, the export of one fails, one child cannot be read, and the
+  // organization's repositories cannot be read for another (a fresh sign-in has no earlier list to fall back on).
+  capture.configure({ scope: "repo", repos: [capture.project] }, { token: "token-one" })
+  capture.gateway.answers.orgRepos = { status: 500, body: {} }
+  const run1 = await once(first)
+  assert.deepEqual(run1.excluded, { outside_capture_scope: 1 })
+  assert.deepEqual(run1.unavailable, { export_failed: 1, child_unreadable: 1, organization_repositories_unknown: 2 })
+  const mine = [unreadable, scoped, partial, unknownOrg, child]
+  assert.deepEqual(remembered(mine).done, [], "nothing was concluded, so nothing is remembered as done")
+  assert.deepEqual(remembered(mine).tried.sort(), [unreadable, scoped, partial, unknownOrg].sort())
+
+  // Everything that was in the way passes: each is read again and now concluded.
+  capture.configure({ scope: "global" }, { token: "token-two" })
+  capture.gateway.answers.orgRepos = { body: { repos: ["github.com/acme/app"] } }
+  const second = fakeCli(tree(true))
+  const before = capture.gateway.calls.complete.length
+  const run2 = await once(second)
+  assert.equal(run2.unavailable.export_failed, undefined)
+  assert.equal(run2.result.sent, 4, "each of the four is sent now that it can be read whole")
+  assert.equal(capture.gateway.calls.complete.length - before, 4)
+  assert.deepEqual(remembered(mine).done.sort(), [unreadable, scoped, partial, unknownOrg, child].sort(), "now concluded: the child itself is a child session")
+  assert.deepEqual(remembered(mine).tried, [], "nothing is left waiting")
+  const whole = capture.conversations().findLast(c => c.sessionId === partial)
+  assert.deepEqual(whole.createdPrs.map(p => p.pr).sort(), ["acme/app#53", "acme/app#54"])
+  assert.deepEqual(whole.delegatedSessions.map(d => d.id), [child])
+  // A finished session is not read again.
+  const reads = second.exports()
+  await once(second)
+  assert.equal(second.exports(), reads)
+  capture.configure()
+})
+
+test("a refused sign-in stops the rest of the batch; another failure does not", async () => {
+  const ids = ["a1", "a2", "a3", "a4", "a5"].map(c => `ses_${c.repeat(13)}`)
+  const cli = fakeCli(ids.map((id, i) => session(id, [user(`go ${i}`), turn(create(60 + i))])))
+  capture.configure()
+  const presigns = () => capture.gateway.calls.presign.length
+
+  capture.gateway.answers.presignStatus = 401
+  const base = presigns()
+  const stopped = await once(cli)
+  assert.equal(stopped.stoppedBecause, "sign_in_refused")
+  assert.equal(stopped.checked, 1)
+  assert.equal(stopped.remaining, 4)
+  assert.equal(presigns() - base, 1, "one refusal, and no more requests")
+  assert.match(describeReport(stopped).join("\n"), /The sign-in was refused, so the batch stopped with 4 left/)
+  assert.deepEqual(remembered(ids).done, [], "the refused session is not concluded")
+
+  // A server error and a refused storage address are not a refused sign-in: the batch goes on.
+  for (const fail of [{ presignStatus: 503 }, { presignStatus: 200, putStatus: 403 }]) {
+    Object.assign(capture.gateway.answers, fail)
+    const before = presigns()
+    const run = await once(cli)
+    assert.equal(run.stoppedBecause, undefined, JSON.stringify(fail))
+    assert.equal(run.result.upload_failed, 5)
+    assert.equal(presigns() - before, 5)
+  }
+  Object.assign(capture.gateway.answers, { presignStatus: 200, putStatus: 200 })
+  const finished = await once(cli)
+  assert.equal(finished.result.sent, 5, "after the cause passes, all five are sent")
+  assert.equal(finished.remaining, 0)
 })
 
 test("a refusing server leaves the work to a later run; nothing is lost and nothing is sent twice", async () => {

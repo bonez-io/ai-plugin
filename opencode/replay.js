@@ -24,8 +24,11 @@ export const DEFAULTS = { days: 90, limit: 25, listMax: 500, exportBudget: 600 }
 export const MAXIMUM = { days: 365, limit: 100, listMax: 1000 }
 const CHECKPOINT_VERSION = 1
 const CHECKPOINT_KEEP = 5000
-// Results a later run tries again, because the cause may have passed.
-const RETRY = new Set(["upload_failed", "export_failed"])
+// Only a conclusive result is remembered as done. Everything that depends on something that can change (a folder
+// outside the capture scope, saving turned off, an export that failed, a child that could not be read, the
+// organization's repositories not known or not yet connected, a refused or failed upload) stays retryable: the session
+// is read again by a later run, after the sessions never tried.
+const CONCLUSIVE = new Set(["sent", "already_current", "no_evidence", "child_session", "fork", "no_visible_messages"])
 
 const clamp = (value, fallback, max) => Math.min(Math.max(Number.isInteger(value) && value > 0 ? value : fallback, 1), max)
 const bump = (counts, key, by = 1) => { if (by > 0) counts[key] = (counts[key] ?? 0) + by }
@@ -49,7 +52,9 @@ export async function replayOpenCode({
       detail: "Session saving is off for this folder, outside its capture scope, or the sign-in needs reconnecting. Nothing was read." }
   }
   const checkpoint = store.read()
-  const done = checkpoint?.version === CHECKPOINT_VERSION && checkpoint.done && typeof checkpoint.done === "object" ? { ...checkpoint.done } : {}
+  const valid = checkpoint?.version === CHECKPOINT_VERSION
+  const done = valid && checkpoint.done && typeof checkpoint.done === "object" ? { ...checkpoint.done } : {}
+  const tried = valid && checkpoint.tried && typeof checkpoint.tried === "object" ? { ...checkpoint.tried } : {}
 
   let sessions
   try {
@@ -66,13 +71,23 @@ export async function replayOpenCode({
   const base = exec ?? opencodeCli
   const run = (args, cwd) => { exports++; return base(args, cwd) }
 
-  for (const s of window) {
-    if (!recheck && done[s.id]?.updated === s.updated && !RETRY.has(done[s.id].result)) {
+  const isDone = s => !recheck && done[s.id]?.updated === s.updated
+  const wasTried = s => tried[s.id]?.updated === s.updated
+  // Sessions never tried come first, so a few that cannot be read never keep the later ones from being reached.
+  const queue = [...window.filter(s => !wasTried(s)), ...window.filter(wasTried)]
+  let refused = false
+
+  for (const s of queue) {
+    if (isDone(s)) {
       report.alreadyChecked++
       continue
     }
     if (now - s.updated < QUIET_MS) {
       bump(report.excluded, "recently_active")
+      continue
+    }
+    if (refused) {
+      report.remaining++
       continue
     }
     if (report.checked >= limit) {
@@ -85,18 +100,27 @@ export async function replayOpenCode({
       continue
     }
     report.checked++
-    const result = await one(s)
-    done[s.id] = { updated: s.updated, result }
+    const { result, conclusive, signInRefused } = await one(s)
+    if (conclusive) {
+      done[s.id] = { updated: s.updated, result }
+      delete tried[s.id]
+    } else tried[s.id] = { updated: s.updated, result }
     // Dry runs never write anything: the checkpoint records only what was really done.
-    if (apply) store.write({ version: CHECKPOINT_VERSION, savedAt: now, done: trim(done) })
+    if (apply) store.write({ version: CHECKPOINT_VERSION, savedAt: now, done: trim(done), tried: trim(tried) })
+    // A refused sign-in refuses every upload after it: stop here instead of trying the rest of the batch.
+    if (signInRefused) {
+      refused = true
+      report.stoppedBecause = "sign_in_refused"
+    }
   }
   return { ...report, ok: true }
 
-  // One session: returns the result word recorded in the checkpoint.
+  // One session: { result, conclusive, signInRefused }.
   async function one(s) {
+    const inconclusive = result => ({ result, conclusive: false })
     if (!openCodeCaptureConfig(s.directory)) {
       bump(report.excluded, "outside_capture_scope")
-      return "outside_capture_scope"
+      return inconclusive("outside_capture_scope")
     }
     let out
     try {
@@ -106,7 +130,7 @@ export async function replayOpenCode({
     }
     if (!out) {
       bump(report.unavailable, "export_failed")
-      return "export_failed"
+      return inconclusive("export_failed")
     }
     const info = { ...out.info, id: s.id, location: { directory: s.directory } }
     const readEvidence = records => delegation(info, records, async id => {
@@ -119,11 +143,11 @@ export async function replayOpenCode({
       plan = await planOpenCode(info, () => out.messages, readEvidence)
     } catch {
       bump(report.unavailable, "unreadable")
-      return "unreadable"
+      return inconclusive("unreadable")
     }
     if (plan.skip) {
       bump(report.excluded, plan.skip)
-      return plan.skip
+      return { result: plan.skip, conclusive: CONCLUSIVE.has(plan.skip) }
     }
     const e = plan.evidence
     report.ambiguous += e.ambiguous
@@ -131,36 +155,40 @@ export async function replayOpenCode({
     bump(report.excluded, "other_repository", e.otherRepository)
     bump(report.unavailable, "child_unreadable", e.unavailable)
     bump(report.unavailable, "organization_repositories_unknown", e.receiptsUnchecked)
+    // What this read could not see: a child that could not be read, repositories not known or not connected (yet).
+    const complete = !e.unavailable && !e.receiptsUnchecked && !e.otherRepository
+    const finished = result => ({ result, conclusive: complete && CONCLUSIVE.has(result) })
     if (!e.createdPrs && !e.delegatedSessions && !e.truncated) {
       report.result.no_evidence++
-      return "no_evidence"
+      return finished("no_evidence")
     }
     if (openCodeCurrent(plan)) {
       report.result.already_current++
-      return "already_current"
+      return finished("already_current")
     }
     report.evidence.receipts += e.createdPrs
     report.evidence.delegatedSessions += e.delegatedSessions
     if (e.truncated) report.evidence.truncatedTrees++
     if (!apply) {
       report.result.would_send++
-      return "would_send"
+      return inconclusive("would_send")
     }
     if (await upload(plan, outcome)) {
       report.result.sent++
-      return "sent"
+      return finished("sent")
     }
     // Rejected by capture's own last checks (another organization, the server address) or failed on the way.
     if (outcome.reason === "unchanged") {
       report.result.already_current++
-      return "already_current"
+      return finished("already_current")
     }
+    const signInRefused = outcome.kind === "refresh_rejected"
     if (outcome.reason === "upload_failed") {
       report.result.upload_failed++
-      return "upload_failed"
+      return { ...inconclusive("upload_failed"), signInRefused }
     }
     bump(report.excluded, outcome.reason ?? "not_sent")
-    return outcome.reason ?? "not_sent"
+    return inconclusive(outcome.reason ?? "not_sent")
   }
 }
 
@@ -187,7 +215,8 @@ export function describeReport(r) {
   lines.push(row("unavailable", Object.keys(r.unavailable).length ? list(r.unavailable) : "none"))
   lines.push(row("excluded", Object.keys(r.excluded).length ? list(r.excluded) : "none"))
   lines.push(row("ambiguous", `${r.ambiguous} PR creations that could not be confirmed (never sent)`))
-  if (!apply) lines.push("Run again with --apply to send.")
+  if (r.stoppedBecause === "sign_in_refused") lines.push(`The sign-in was refused, so the batch stopped with ${r.remaining} left. Reconnect with the Bonez setup command (login), then run again.`)
+  else if (!apply) lines.push("Run again with --apply to send.")
   else if (r.remaining) lines.push(`Run again to continue with the ${r.remaining} remaining.`)
   return lines
 }

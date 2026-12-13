@@ -5,6 +5,7 @@ import "./lib/isolated-env.mjs"
 import { test, before, after, describe } from "node:test"
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { assertNoCredentialHelperCalls, isolatedChildEnv } from "./lib/isolated-env.mjs"
@@ -26,6 +27,12 @@ describe("the incident rules, with a fake clock", () => {
     assert.equal(failureKind({ status: 401 }), "refresh_rejected")
     assert.equal(failureKind({ status: 403 }), "refresh_rejected")
     assert.equal(failureKind({ message: RECONNECT }), "refresh_rejected")
+    // The same status from the presigned storage upload is the storage service refusing one upload address.
+    for (const status of [401, 403]) {
+      assert.equal(failureKind({ status, step: "upload" }), "upload_transient", `storage ${status}`)
+      for (const step of ["token refresh", "presign", "complete"]) assert.equal(failureKind({ status, step }), "refresh_rejected", `${step} ${status}`)
+    }
+    assert.equal(failureKind({ step: "upload", message: RECONNECT }), "refresh_rejected")
     for (const cause of [{ status: 500 }, { status: 503 }, { status: 429 }, { message: "fetch failed" }, { message: "token service returned HTTP 502" }, {}]) {
       assert.equal(failureKind(cause), "upload_transient", JSON.stringify(cause))
     }
@@ -210,6 +217,29 @@ describe("through real uploads against a stub server", () => {
     assert.deepEqual(notices(), [], "nothing more to say once it works")
   })
 
+  test("a refused presigned storage upload (401 or 403) is a transient upload error, never a refused sign-in", async () => {
+    for (const status of [403, 401]) {
+      capture.gateway.answers.putStatus = status
+      await upload(); await upload()
+      assert.deepEqual(notices(), [], "two refusals are not an incident")
+      assert.deepEqual(incidents(), [])
+      await upload()
+      assert.deepEqual(incidents(), ["upload_transient"], `${status} from storage`)
+      assert.deepEqual(notices(), ["upload_transient:opened"], "told as an upload problem, once")
+      assert.match(JSON.stringify(capture.health().attempts.at(-1)), /the upload address was refused/)
+      capture.gateway.answers.putStatus = 200
+      assert.equal(await upload(), true)
+      assert.deepEqual(notices(), ["upload_transient:recovered"])
+    }
+    // The gateway's own refusal (presign) is still a refused sign-in at once.
+    capture.gateway.answers.completeStatus = 403
+    await upload()
+    assert.deepEqual(incidents(), ["refresh_rejected"], "complete 403 is the gateway refusing the sign-in")
+    capture.gateway.answers.completeStatus = 200
+    await upload()
+    notices()
+  })
+
   test("a refused sign-in is told at the first refusal and is its own cause", async () => {
     capture.gateway.answers.presignStatus = 401
     await upload()
@@ -375,6 +405,42 @@ describe("through real uploads against a stub server", () => {
     takeHealthNotices()
   })
 
+  test("looking at the follow-up never refreshes the sign-in: no request, no rotation, nothing written", async () => {
+    const { checkIngestion, openCodeCaptureConfig } = capture.sync
+    const file = join(capture.data, "credentials.json")
+    const fixed = { sign_in_id: "fixed-sign-in" }
+    capture.configure({}, fixed)
+    capture.gateway.answers.imports = { body: [] }
+    await upload()
+    assert.ok(capture.health().pending.length >= 1)
+    const asked = () => capture.gateway.calls.imports.length
+    const later = Date.now() + 3600_000
+
+    // The access token has run out and only a refresh would renew it.
+    capture.configure({}, { ...fixed, refresh_token: "refresh-one", expires_at: new Date(Date.now() - 3600_000).toISOString() })
+    const bytes = readFileSync(file, "utf8")
+    const before = asked()
+    capture.gateway.calls.discovery.length = 0
+    await checkIngestion(openCodeCaptureConfig(folder()), capture.gateway.url, { refresh: false, now: later })
+    assert.equal(asked(), before, "no request with a token that has run out")
+    assert.deepEqual(capture.gateway.calls.discovery, [], "and no attempt to refresh it")
+    assert.equal(readFileSync(file, "utf8"), bytes, "the credential file is untouched")
+
+    // A token that is still good is used as it is, with no refresh either.
+    capture.configure({}, { ...fixed, refresh_token: "refresh-one", expires_at: new Date(Date.now() + 3 * 3600_000).toISOString() })
+    await checkIngestion(openCodeCaptureConfig(folder()), capture.gateway.url, { refresh: false, now: later })
+    assert.equal(asked(), before + 1)
+    assert.equal(capture.gateway.calls.imports.at(-1).headers.authorization, "Bearer computer-token")
+    assert.deepEqual(capture.gateway.calls.discovery, [])
+
+    // A sign-in marked for reconnecting sends nothing.
+    capture.configure({}, { ...fixed, refresh_token: "refresh-one", expires_at: new Date(Date.now() + 3 * 3600_000).toISOString(), reconnect_required: true })
+    await checkIngestion(openCodeCaptureConfig(folder()) ?? { enabled: true }, capture.gateway.url, { refresh: false, now: later + 3600_000 })
+    assert.equal(asked(), before + 1)
+    capture.configure()
+    notices()
+  })
+
   test("telemetry follows its settings: counts only when on, never per attempt, never content", async () => {
     const wait = async (count) => { for (let i = 0; i < 100 && capture.gateway.calls.telemetry.length < count; i++) await new Promise(r => setTimeout(r, 50)) }
     const failures = async () => { capture.gateway.answers.presignStatus = 503; for (let i = 0; i < 4; i++) await upload(); capture.gateway.answers.presignStatus = 200; await upload() }
@@ -427,6 +493,36 @@ describe("through real uploads against a stub server", () => {
     assert.equal(both.length, 1)
     assert.match(both[0], /\/bonez-setup login/)
     capture.gateway.answers.presignStatus = 200
+    await upload()
+    notices()
+  })
+
+  test("a delegated session never takes a notice meant for the person; it stays for the next main session", async () => {
+    const { registerOnboarding } = await import("../opencode/onboarding.js")
+    const hooks = []
+    let broken = false
+    const ctx = {
+      location: { directory: folder() }, mcp: { list: async () => ({ data: [] }) },
+      session: {
+        hook: async (_name, fn) => { hooks.push(fn) },
+        get: async ({ sessionID }) => { if (broken) throw new Error("not answering"); return sessionID.startsWith("ses_child") ? { id: sessionID, parentID: "ses_main" } : { id: sessionID } },
+      },
+    }
+    await registerOnboarding(ctx, () => false, capture.sync.takeHealthNotices)
+    const context = async id => { const system = []; await hooks[0]({ sessionID: id, system }); return system.map(p => p.text) }
+    notices()
+    capture.gateway.answers.presignStatus = 401
+    await upload()
+    capture.gateway.answers.presignStatus = 200
+    assert.deepEqual(await context("ses_child_one"), [], "a child has no one to tell")
+    assert.deepEqual(await context("ses_child_one"), [])
+    broken = true
+    assert.deepEqual(await context("ses_unknown"), [], "a session that cannot be told apart takes nothing")
+    broken = false
+    const told = await context("ses_main")
+    assert.equal(told.length, 1, "the notice was still there for the main session")
+    assert.match(told[0], /sign-in expired or was refused/)
+    assert.deepEqual(await context("ses_main"), [])
     await upload()
     notices()
   })

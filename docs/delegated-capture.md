@@ -57,7 +57,14 @@ node opencode/replay.js --json               # the same report as JSON
 - **Bounded:** at most 100 sessions per run (default 25), 365 days back (default 90), 500 listed, and an export budget.
   Sessions still running are left alone.
 - **Resumable:** `--apply` keeps a checkpoint (`opencode-replay.json` beside the other capture state, holding session
-  IDs and result words). Run it again to continue; a finished session is not read again.
+  IDs and result words). Run it again to continue. Only a *conclusive* result is remembered as done: sent, already
+  current, nothing to add, a child session, a fork, or nothing visible. Anything that depends on something that can
+  change stays retryable: an unreadable export, a folder outside the capture scope, saving turned off, a moved session,
+  a child that could not be read, the organization's repositories not known or a PR in a repository not connected yet,
+  and a refused or failed upload. Retryable sessions are read again by a later run, after the sessions never tried, so a
+  few that cannot be read never keep the others from being reached.
+- **Stops on a refused sign-in:** when an upload is refused because the sign-in was (not for a server error or a refused
+  storage address), the rest of the batch is left alone instead of tried and refused one by one; the report says so.
 - **Idempotent:** a session whose evidence is unchanged is recognised and not sent, with or without the checkpoint.
 - **Reported separately:** `unavailable` (a session or child that could not be exported or read), `excluded` (what
   capture's rules keep out: child sessions, forks, folders outside the capture scope, moved sessions, repositories
@@ -72,8 +79,8 @@ something needs them. Four causes are told apart:
 
 | Incident | When it opens | What the person is told |
 |---|---|---|
-| sign-in refused | the first refused upload or refresh (a revoked or expired sign-in) | saving is paused; reconnect with `login` |
-| uploads failing | three uploads in a row failed for a network, server or storage reason | uploads keep being retried |
+| sign-in refused | the first refusal (401 or 403) from Bonez's own server, or a refused token refresh (a revoked or expired sign-in) | saving is paused; reconnect with `login` |
+| uploads failing | three uploads in a row failed for a network, server or storage reason, including a 401 or 403 from the presigned storage address (an expired upload address, not a refused sign-in) | uploads keep being retried |
 | import delayed | an accepted upload is still being read after 30 minutes | still waiting |
 | import failed | the server says an accepted upload could not be read | check `status` |
 
@@ -87,12 +94,16 @@ sign-in, at most 20, each 32 lowercase hex characters (anything else is never ke
 `[{ "upload_id", "state" }]` with `state` one of `uploading`, `processing`, `processed`, `partial`, `failed`; the plugin
 reads nothing else and ignores rows for ids it did not ask about. It never requests the import history (`GET /api/import`),
 which upload credentials may not read. A server that does not answer, or does not allow the request, changes nothing.
-`status` prints the open incidents.
+`status` prints the open incidents. It uses the sign-in's current token as it is and never refreshes it: with a token
+that has run out, or a sign-in marked for reconnecting, it asks nothing.
 
 Health belongs to one sign-in: the server, the organization and the account. When another sign-in takes over on this
 computer, the earlier one's waiting upload ids, open incidents and unshown notices are dropped, never sent to the new
 sign-in's server or shown to its user, and the new sign-in starts with none. A status request is sent only with the
 sign-in its ids belong to, and an answer that arrives after the sign-in changed is not recorded.
+
+In OpenCode the notice goes to the person's own (main) session once. A delegated session never takes it, and when OpenCode
+cannot say which kind a session is, it stays for the next main session.
 
 When telemetry is on (`BONEZ_TELEMETRY` is not `0` and the credential does not turn it off), the plugin counts each
 incident change once: `{ "event": "capture_health", "harness", "version", "kind", "state" }` with `kind` one of
