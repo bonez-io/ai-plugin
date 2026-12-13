@@ -22,7 +22,7 @@ export const ALLOWED = [
 
 // What the plugin cannot run without.
 export const REQUIRED = [
-  "package.json", "LICENSE", "opencode/server.js", "opencode/mcp.js", "opencode/content.js", "opencode/backfill.js",
+  "package.json", "LICENSE", "opencode/server.js", "opencode/mcp.js", "opencode/content.js", "opencode/backfill.js", "opencode/created-prs.js",
   "opencode/onboarding.js", "opencode/system-model.js", "bin/bonez-session-sync.mjs", "bin/vendor/agent-import.bundle.mjs",
   "bin/lib/credential.mjs", "bin/lib/client-id.mjs", "bin/lib/system-model.mjs", "bin/lib/grok.mjs",
 ]

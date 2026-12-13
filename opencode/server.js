@@ -14,7 +14,8 @@ export default {
     await registerMcp(ctx)
     await registerContent(ctx)
     await registerSystemModel(ctx)
-    await registerOnboarding(ctx)
+    let capturePaused = false
+    await registerOnboarding(ctx, () => capturePaused)
     const controller = new AbortController()
     const { signal } = controller
     const childReceipts = new Map()
@@ -33,10 +34,11 @@ export default {
             session = await ctx.session.get({ sessionID: session.parentID })
           }
           if (session.location?.directory !== ctx.location.directory || session.parentID) continue
+          capturePaused = false
           await captureOpenCode(session, () => ctx.session.context({ sessionID: session.id }),
             records => createdPrs(session, records, async sessionID => ({
               info: await ctx.session.get({ sessionID }), readMessages: () => ctx.session.context({ sessionID }),
-            }), childReceipts))
+            }), childReceipts), () => { capturePaused = true })
         } catch {
           console.warn("Bonez: could not capture a completed OpenCode turn.")
         }

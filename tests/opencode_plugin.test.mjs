@@ -317,6 +317,26 @@ test("setup wires the server entry, skills, commands, hooks and event capture; t
   dropCredential()
 })
 
+test("a refused capture credential pauses reads and explains recovery even when MCP works", async () => {
+  writeCredential({ reconnect_required: true })
+  const { ctx, hooks } = pluginContext({ status: "connected" })
+  try {
+    const { captureOpenCode } = await import("../bin/bonez-session-sync.mjs")
+    const { registerOnboarding } = await import("../opencode/onboarding.js")
+    let paused = false
+    await registerOnboarding(ctx, () => paused)
+    await captureOpenCode({ id: "ses_refused", location: { directory: repo } },
+      () => assert.fail("capture is paused"), undefined, () => { paused = true })
+    const system = []
+    for (let i = 0; i < 2; i++) {
+      for (const fn of hooks["session.context"]) await fn({ sessionID: "ses_refused", system })
+    }
+    assert.equal(system.filter(p => p.text.includes("/bonez-setup login")).length, 1)
+  } finally {
+    dropCredential()
+  }
+})
+
 test("no sign-in hint once the server is connected", async () => {
   const { ctx, hooks } = pluginContext({ status: "connected" })
   const cleanup = await plugin.setup(ctx)

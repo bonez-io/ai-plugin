@@ -300,6 +300,7 @@ function configFromCredential(file, cred) {
   const { apiKey: _key, oauth: _oauth, ...settings } = file ?? {}
   const auth = cred.refresh_token || cred.expires_at
     ? { oauth: { signIn: signInId(cred), accessToken: cred.token, refreshToken: cred.refresh_token, ...(cred.expires_at && { expiresAt: Date.parse(cred.expires_at) }),
+      ...(cred.reconnect_required && { reconnectRequired: true }),
       gateway: cred.server, ...(cred.client_id && { clientId: cred.client_id }), ...(cred.issuer && { issuer: cred.issuer }) } }
     : { apiKey: cred.token }
   // On only when the person said yes (the file, if it speaks) and the server issued the sessions scope with the sign-in.
@@ -1778,17 +1779,22 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
 export const openCodeUploadedAt = (id) => loadState()[id]?.lastUploadedAt
 
 // The capture settings an OpenCode session in `cwd` would upload under, or undefined when it would not be saved.
-export function openCodeCaptureConfig(cwd) {
+export function openCodeCaptureConfig(cwd, onReconnect) {
   // loadConfig() folds the computer credential in: saving is on only with session_saving and the sessions scope,
   // and the token is refreshed by resolveBearer when an upload needs it.
   const cfg = loadConfig()
-  return !disabledByEnv() && cfg?.enabled && hasCredential(cfg) && typeof cwd === "string" && isAbsolute(cwd) &&
-    inCaptureScope(cfg, cwd) && captureGatewayAllowed(gatewayBaseUrl()) && !signInMismatch(cfg, gatewayBaseUrl()) && cfg || undefined
+  if (disabledByEnv() || !cfg?.enabled || !hasCredential(cfg) || typeof cwd !== "string" || !isAbsolute(cwd) ||
+      !inCaptureScope(cfg, cwd) || !captureGatewayAllowed(gatewayBaseUrl()) || signInMismatch(cfg, gatewayBaseUrl())) return
+  if (cfg.oauth?.reconnectRequired || (cfg.oauth?.expiresAt <= Date.now() && !cfg.oauth?.refreshToken)) {
+    onReconnect?.()
+    return
+  }
+  return cfg
 }
 
-export async function captureOpenCode(session, readMessages, readPrs) {
+export async function captureOpenCode(session, readMessages, readPrs, onReconnect) {
   const cwd = session.location?.directory
-  const allowed = () => openCodeCaptureConfig(cwd)
+  const allowed = () => openCodeCaptureConfig(cwd, onReconnect)
   if (!cwd || session.parentID || session.fork || !session.id || !allowed()) return
   const records = await readMessages()
   const cfg = allowed()

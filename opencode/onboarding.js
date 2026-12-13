@@ -3,7 +3,7 @@ export const SIGN_IN_LINE =
 
 // One line, once per session, in the session's context (never in a tool description) while the Bonez server
 // waits for its sign-in.
-export async function registerOnboarding(ctx) {
+export async function registerOnboarding(ctx, capturePaused = () => false) {
   const told = new Set()
   const needsSignIn = async () => {
     try {
@@ -14,9 +14,13 @@ export async function registerOnboarding(ctx) {
     }
   }
   await ctx.session.hook("context", async ({ sessionID, system }) => {
-    if (told.has(sessionID) || !(await needsSignIn())) return
+    if (told.has(sessionID)) return
+    const reconnect = capturePaused()
+    if (!reconnect && !(await needsSignIn())) return
     told.add(sessionID)
     if (told.size > 300) told.delete(told.values().next().value)
-    system.push({ type: "text", text: SIGN_IN_LINE })
+    system.push({ type: "text", text: reconnect
+      ? "Bonez session saving is paused because its sign-in expired or was refused. Tell the user once that /bonez-setup login reconnects it with the existing settings."
+      : SIGN_IN_LINE })
   })
 }
