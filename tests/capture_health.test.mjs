@@ -12,12 +12,13 @@ import { startCapture } from "./lib/capture-fixture.mjs"
 import { said, sid, user, turn } from "./lib/opencode-tree.mjs"
 import { RECONNECT } from "../bin/lib/credential.mjs"
 import {
-  CHECK_EVERY_MS, GIVE_UP_MS, INGEST_DELAY_MS, describeIncidents, dueForCheck, failureKind, noteAccepted, noteAttempt, noteImports, noticeText, takeOutbox,
+  CHECK_EVERY_MS, GIVE_UP_MS, INGEST_DELAY_MS, PENDING_LIMIT, bindScope, describeIncidents, dueForCheck, failureKind, noteAccepted, noteAttempt, noteImports, noticeText, pendingIds, takeOutbox,
 } from "../bin/lib/health.mjs"
 import { countFor, healthCountFor } from "../bin/lib/telemetry.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MIN = 60_000
+const id = n => n.toString(16).padStart(32, "0")
 const kinds = notices => notices.map(n => `${n.kind}:${n.state}`)
 
 describe("the incident rules, with a fake clock", () => {
@@ -90,13 +91,13 @@ describe("the incident rules, with a fake clock", () => {
 
   test("accepted but not read: delayed after half an hour of processing, once, and recovered when read", () => {
     const t0 = 5_000_000
-    let health = noteAccepted({}, "up-1", t0)
+    let health = noteAccepted({}, id(1), t0)
     assert.equal(dueForCheck(health, t0), true, "an upload nobody has asked about yet is due")
     health = noteImports(health, [], t0 + MIN).health
     assert.equal(dueForCheck(health, t0 + MIN + CHECK_EVERY_MS - 1), false, "not asked more than every few minutes")
     assert.equal(dueForCheck(health, t0 + MIN + CHECK_EVERY_MS), true)
     assert.equal(dueForCheck({ ...health, pending: [] }, t0 + 10 ** 9), false, "nothing waiting, nothing to ask")
-    const ask = (now, state) => { const r = noteImports(health, [{ upload_id: "up-1", state }], now); health = r.health; return kinds(r.notices) }
+    const ask = (now, state) => { const r = noteImports(health, [{ upload_id: id(1), state }], now); health = r.health; return kinds(r.notices) }
     assert.deepEqual(ask(t0 + 10 * MIN, "processing"), [], "slow is not delayed yet")
     assert.deepEqual(ask(t0 + INGEST_DELAY_MS + MIN, "processing"), ["ingestion_delayed:opened"])
     assert.deepEqual(ask(t0 + 40 * MIN, "processing"), [], "asking again does not alert again")
@@ -106,13 +107,13 @@ describe("the incident rules, with a fake clock", () => {
   })
 
   test("a failed import is its own incident and ends with a later successful one", () => {
-    let health = noteAccepted(noteAccepted({}, "up-1", 100), "up-2", 200)
-    let r = noteImports(health, [{ upload_id: "up-1", state: "failed" }, { upload_id: "up-2", state: "processing" }], 300)
+    let health = noteAccepted(noteAccepted({}, id(1), 100), id(2), 200)
+    let r = noteImports(health, [{ upload_id: id(1), state: "failed" }, { upload_id: id(2), state: "processing" }], 300)
     assert.deepEqual(kinds(r.notices), ["import_failed:opened"])
-    r = noteImports(r.health, [{ upload_id: "up-2", state: "failed" }], 400)
+    r = noteImports(r.health, [{ upload_id: id(2), state: "failed" }], 400)
     assert.deepEqual(r.notices, [], "a second failed import is the same incident")
-    health = noteAccepted(r.health, "up-3", 500)
-    r = noteImports(health, [{ upload_id: "up-3", state: "partial" }], 600)
+    health = noteAccepted(r.health, id(3), 500)
+    r = noteImports(health, [{ upload_id: id(3), state: "partial" }], 600)
     assert.deepEqual(kinds(r.notices), ["import_failed:recovered"], "a partly read import is read")
   })
 
@@ -120,7 +121,7 @@ describe("the incident rules, with a fake clock", () => {
     assert.deepEqual(describeIncidents({}), [])
     assert.equal(dueForCheck({}, 10 ** 15), false, "nothing to ask about")
     const t0 = 1_000
-    let health = noteAccepted({}, "up-1", t0)
+    let health = noteAccepted({}, id(1), t0)
     // The server does not know the upload, or does not answer: no incident, however long.
     for (const rows of [[], [{ upload_id: "other", state: "failed" }], null, "not a list", [null, 3]]) {
       const r = noteImports(health, rows, t0 + 10 * MIN)
@@ -131,6 +132,37 @@ describe("the incident rules, with a fake clock", () => {
     const gone = noteImports(health, [], t0 + GIVE_UP_MS + 1)
     assert.deepEqual(gone.health.pending, [], "an upload nobody can confirm is let go quietly")
     assert.deepEqual(gone.notices, [])
+  })
+
+  test("only this computer's own well-formed upload ids are kept and ever asked about, at most 20", () => {
+    let health = {}
+    for (const bad of ["up-1", "", "ABCDEF0123456789ABCDEF0123456789", id(1).slice(1), `${id(1)}0`, `${id(1)}\n`, 5, null, {}]) health = noteAccepted(health, bad, 1)
+    assert.deepEqual(health.pending, [])
+    for (let n = 1; n <= 30; n++) health = noteAccepted(health, id(n), n)
+    assert.equal(health.pending.length, PENDING_LIMIT)
+    assert.deepEqual(pendingIds(health), Array.from({ length: 20 }, (_, i) => id(11 + i)), "the newest twenty")
+    assert.ok(pendingIds(health).every(x => /^[0-9a-f]{32}$/.test(x)))
+    assert.deepEqual(pendingIds({ pending: [{ id: "up-1" }, { id: id(2) }] }), [id(2)])
+  })
+
+  test("health belongs to one sign-in: another account starts clean and inherits no id, incident or notice", () => {
+    let health = bindScope({}, "account-a")
+    health = noteAccepted(health, id(1), 10)
+    health = noteAttempt(health, { ok: false, status: 401 }, 20).health
+    assert.equal(health.scope, "account-a")
+    assert.deepEqual(Object.keys(health.incidents), ["refresh_rejected"])
+    assert.equal(health.outbox.length, 1)
+    assert.equal(bindScope(health, "account-a"), health, "the same sign-in keeps its record")
+    health.attempts = [{ at: 1, ok: true }]
+    const other = bindScope(health, "account-b")
+    assert.equal(other.scope, "account-b")
+    assert.deepEqual(pendingIds(other), [], "account A's upload ids are never asked about for account B")
+    assert.deepEqual(other.incidents ?? {}, {})
+    assert.deepEqual(other.outbox ?? [], [])
+    assert.deepEqual(takeOutbox(other).notices, [])
+    assert.deepEqual(noteAttempt(other, { ok: true }, 30).notices, [], "B's success does not recover A's incident")
+    assert.deepEqual(other.attempts, health.attempts)
+    assert.equal(bindScope({ pending: [{ id: id(1), at: 1 }] }, "account-a").pending, undefined, "a record from before scopes is not trusted")
   })
 
   test("every notice has a text, and the counts hold nothing but the kind and the state", () => {
@@ -272,6 +304,75 @@ describe("through real uploads against a stub server", () => {
     assert.equal(capture.gateway.calls.imports.length, asked, "no request when nothing is waiting")
     assert.deepEqual(notices(), [])
     assert.deepEqual(incidents(), [])
+  })
+
+  test("the follow-up is one POST of this computer's own pending ids, at most 20, and never reads the history", async () => {
+    capture.configure()
+    capture.gateway.answers.imports = { body: ids => ids.map(upload_id => ({ upload_id, state: "processing" })) }
+    capture.gateway.calls.imports.length = 0
+    const { checkIngestion, openCodeCaptureConfig } = capture.sync
+    for (let i = 0; i < 25; i++) await upload()
+    await checkIngestion(openCodeCaptureConfig(folder()), capture.gateway.url, { now: Date.now() + 3600_000 })
+    const accepted = new Set(capture.gateway.calls.complete.map(c => c.uploadId))
+    const calls = capture.gateway.calls.imports
+    assert.ok(calls.length >= 1)
+    for (const call of calls) {
+      assert.equal(call.valid, true, "the stub refuses anything but { upload_ids } of at most 20 ids of 32 lowercase hex")
+      assert.ok(call.ids.length <= 20)
+      assert.ok(call.ids.every(x => accepted.has(x)), "only ids this computer was given")
+      assert.equal(call.headers.authorization, "Bearer computer-token")
+      assert.equal(call.headers["content-type"], "application/json")
+    }
+    assert.equal(capture.health().pending.length, 20)
+    assert.deepEqual(capture.gateway.calls.forbidden, [], "the whole history is never requested")
+    notices()
+  })
+
+  test("health is per sign-in: another account's ids, incidents and notices never cross over", async () => {
+    const { checkIngestion, openCodeCaptureConfig, healthScope, takeHealthNotices } = capture.sync
+    capture.configure()
+    takeHealthNotices()
+    capture.gateway.answers.imports = { body: [] }
+    await upload()
+    const idsA = capture.health().pending.map(p => p.id)
+    assert.ok(idsA.length >= 1)
+    capture.gateway.answers.presignStatus = 401
+    await upload()
+    capture.gateway.answers.presignStatus = 200
+    assert.deepEqual(incidents(), ["refresh_rejected"], "an incident of account A, not yet shown")
+    const scopeA = healthScope()
+
+    // Another organization and account sign in on this computer.
+    capture.configure({}, { org: "org_2", token: "other-token" })
+    assert.notEqual(healthScope(), scopeA)
+    assert.deepEqual(takeHealthNotices(), [], "A's unshown alert is not shown to B")
+    const first = capture.gateway.calls.imports.length
+    await upload()
+    const idsB = capture.health().pending.map(p => p.id)
+    assert.deepEqual(incidents(), [], "B's record holds none of A's incidents")
+    assert.equal(capture.health().scope, healthScope())
+    assert.equal(idsB.length, 1, "only B's own upload is waiting")
+    assert.ok(!idsB.some(x => idsA.includes(x)))
+    await checkIngestion(openCodeCaptureConfig(folder()), capture.gateway.url, { now: Date.now() + 3600_000 })
+    const asked = capture.gateway.calls.imports.slice(first)
+    assert.ok(asked.length >= 1)
+    for (const call of asked) {
+      assert.equal(call.headers.authorization, "Bearer other-token", "asked with B's own sign-in")
+      assert.ok(call.ids.every(x => idsB.includes(x)) && !call.ids.some(x => idsA.includes(x)), "never an id of another sign-in")
+    }
+    assert.deepEqual(takeHealthNotices(), [], "B's success does not recover, or alert about, A's incident")
+
+    // Back to A: what was recorded for A before is gone, so none of its ids is sent now either.
+    capture.configure()
+    const second = capture.gateway.calls.imports.length
+    await upload()
+    await checkIngestion(openCodeCaptureConfig(folder()), capture.gateway.url, { now: Date.now() + 7200_000 })
+    for (const call of capture.gateway.calls.imports.slice(second)) {
+      assert.equal(call.headers.authorization, "Bearer computer-token")
+      assert.ok(!call.ids.some(x => idsA.includes(x) || idsB.includes(x)))
+    }
+    assert.deepEqual(capture.gateway.calls.forbidden, [])
+    takeHealthNotices()
   })
 
   test("telemetry follows its settings: counts only when on, never per attempt, never content", async () => {

@@ -20,6 +20,8 @@ export const INGEST_DELAY_MS = 30 * 60_000
 export const GIVE_UP_MS = 24 * 3600_000
 export const CHECK_EVERY_MS = 5 * 60_000
 export const PENDING_LIMIT = 20
+// What the server issues as an upload id, and all that is ever asked about: this computer's own, 32 lowercase hex.
+export const UPLOAD_ID = /^[0-9a-f]{32}$/
 const OUTBOX_LIMIT = 8
 
 export const NOTICE_TEXT = {
@@ -42,6 +44,14 @@ export const NOTICE_TEXT = {
 }
 
 export const noticeText = (notice) => NOTICE_TEXT[notice.kind]?.[notice.state]
+
+// Health belongs to one sign-in (server, organization and account). When the sign-in on this computer is another one,
+// nothing recorded under the earlier one is kept, asked about or shown: the new sign-in starts with no incident and no
+// waiting upload. Only the last attempts and the day-of-notice record, which are not about an account, carry over.
+export function bindScope(health, scope) {
+  if (health?.scope === scope) return health ?? {}
+  return { ...(health?.attempts && { attempts: health.attempts }), ...(health?.notified && { notified: health.notified }), scope }
+}
 
 const fresh = (health) => ({
   ...health,
@@ -112,16 +122,19 @@ export function noteAttempt(health, attempt, now) {
 // An upload the server accepted, to be followed up until its import is done.
 export function noteAccepted(health, uploadId, now) {
   const h = fresh(health)
-  if (typeof uploadId !== "string" || !uploadId) return h
+  if (typeof uploadId !== "string" || !UPLOAD_ID.test(uploadId)) return h
   h.pending = [...h.pending.filter((p) => p.id !== uploadId), { id: uploadId, at: now }].slice(-PENDING_LIMIT)
   return h
 }
 
 // A check time in the future (a clock that moved back) counts as due.
+// The uploads to ask about: this computer's own, at most PENDING_LIMIT, each a well-formed id.
+export const pendingIds = (health) => (health?.pending ?? []).map((p) => p.id).filter((id) => UPLOAD_ID.test(id)).slice(-PENDING_LIMIT)
+
 export const dueForCheck = (health, now) => (health?.pending?.length ?? 0) > 0 && (health.checkedAt > now || now - (health.checkedAt ?? 0) >= CHECK_EVERY_MS)
 
-// What the server said about the caller's own uploads: rows of { upload_id, state } with state one of uploading,
-// processing, processed, partial, failed. A row that is missing, or any state not listed, changes nothing.
+// What the server said about the uploads asked about: rows of { upload_id, state } with state one of uploading,
+// processing, processed, partial, failed. Rows for any other id are ignored. A row that is missing, or any state not listed, changes nothing.
 export function noteImports(health, rows, now) {
   const h = fresh(health)
   const notices = []

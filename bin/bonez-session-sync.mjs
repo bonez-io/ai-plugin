@@ -68,7 +68,7 @@ import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
 import { RECONNECT, signInId, credentialFile, withCredentialStore, SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
-import { describeIncidents, dueForCheck, failureKind, noteAccepted, noteAttempt, noteImports, noticeText, takeOutbox } from "./lib/health.mjs"
+import { bindScope, describeIncidents, dueForCheck, failureKind, noteAccepted, noteAttempt, noteImports, noticeText, pendingIds, takeOutbox } from "./lib/health.mjs"
 import { record as recordTelemetry } from "./lib/telemetry.mjs"
 import { exportGrokSession, findGrokSession, grokIdFromPath, grokPayload, grokSessionCwd, grokSessionFiles, parseGrokSession } from "./lib/grok.mjs"
 
@@ -2312,14 +2312,28 @@ function describeFailure(step, host, err) {
   return { step, host, detail: code && code !== message ? `${code}: ${message}` : message, short }
 }
 
+// Which sign-in the health record is about: the server, the organization and the account's sign-in. Undefined with no
+// sign-in, and then there is nothing to keep.
+export function healthScope() {
+  const credential = readCredential()
+  if (!credential) return undefined
+  try {
+    return createHash("sha256").update(JSON.stringify([new URL(credential.server).origin, credential.org ?? "", signInId(credential)])).digest("hex").slice(0, 16)
+  } catch {
+    return undefined
+  }
+}
+
+const readHealth = (scope) => bindScope(readJsonSafe(healthPath(), {}), scope)
+
 // Changes the health record under the state lock and hands what became newly notable to the surfaces. Health is
-// advisory: nothing here may fail an upload.
-function updateHealth(change, { agent, now = Date.now() } = {}) {
+// advisory: nothing here may fail an upload. The record is read and written for the current sign-in only.
+function updateHealth(change, { agent, now = Date.now(), scope = healthScope() } = {}) {
   let notices = []
   try {
     withStateLock(() => {
-      const next = change(readJsonSafe(healthPath(), {}), now)
-      writeJsonAtomic(healthPath(), next.health, 0o600)
+      const next = change(readHealth(scope), now)
+      writeJsonAtomic(healthPath(), { ...next.health, scope }, 0o600)
       notices = next.notices ?? []
     })
   } catch {
@@ -2341,24 +2355,40 @@ function recordAttempt(attempt, { agent, now } = {}) {
   }, { agent, now })
 }
 
-// Asks the server what became of the uploads it accepted (GET /api/import, the caller's own history), at most every
-// few minutes and only while some are unconfirmed. A server that does not answer, or does not allow it for this
-// sign-in, changes nothing: only an explicit "failed" or a long "still processing" is an incident.
+// Asks the server what became of the uploads this computer was told were accepted: POST /api/import/status with
+// { upload_ids } (this computer's own pending ids for the current sign-in, at most 20, each 32 lowercase hex), answered
+// with [{ upload_id, state }] for that sign-in's own uploads. At most every few minutes and only while some are
+// unconfirmed. A server that does not answer, or does not allow it, changes nothing: only an explicit "failed" or a
+// long "still processing" is an incident.
 async function checkIngestion(cfg, gatewayUrl, { agent, now = Date.now(), timeoutMs = 4_000 } = {}) {
   try {
-    if (!dueForCheck(readJsonSafe(healthPath(), {}), now)) return
+    const scope = healthScope()
+    if (!scope) return
+    const health = readHealth(scope)
+    if (!dueForCheck(health, now)) return
     // The same destination rules as an upload: the sign-in goes only to the server it belongs to.
     if (!captureGatewayAllowed(gatewayUrl) || signInMismatch(cfg, gatewayUrl)) return
+    const ids = pendingIds(health)
+    if (!ids.length) return
     let rows
     try {
       const bearer = await resolveBearer(cfg, gatewayUrl)
-      const res = await fetch(`${gatewayUrl}/api/import?limit=50`, { redirect: "error", headers: httpHeaders(bearer), signal: AbortSignal.timeout(timeoutMs) })
+      const res = await fetch(`${gatewayUrl}/api/import/status`, {
+        method: "POST", redirect: "error", headers: httpHeaders(bearer, { "content-type": "application/json" }),
+        body: JSON.stringify({ upload_ids: ids }), signal: AbortSignal.timeout(timeoutMs),
+      })
       if (res.ok) rows = await res.json()
     } catch {
       /* try again later */
     }
-    if (Array.isArray(rows)) updateHealth((health, at) => noteImports(health, rows, at), { agent, now })
-    else updateHealth((health) => ({ health: { ...health, checkedAt: now } }), { agent, now })
+    // A sign-in that changed while the server was answering is another account's: the answer is not recorded.
+    if (healthScope() !== scope) return
+    const asked = new Set(ids)
+    rows = Array.isArray(rows)
+      ? rows.filter((r) => r && typeof r === "object" && asked.has(r.upload_id) && typeof r.state === "string").map((r) => ({ upload_id: r.upload_id, state: r.state }))
+      : undefined
+    if (rows) updateHealth((h, at) => noteImports(h, rows, at), { agent, now, scope })
+    else updateHealth((h) => ({ health: { ...h, checkedAt: now } }), { agent, now, scope })
   } catch {
     /* advisory */
   }
@@ -2369,9 +2399,10 @@ export function takeHealthNotices() {
   let notices = []
   try {
     withStateLock(() => {
-      const next = takeOutbox(readJsonSafe(healthPath(), {}))
+      const scope = healthScope()
+      const next = takeOutbox(readHealth(scope))
       if (!next.notices.length) return
-      writeJsonAtomic(healthPath(), next.health, 0o600)
+      writeJsonAtomic(healthPath(), { ...next.health, scope }, 0o600)
       notices = next.notices.map((n) => ({ ...n, text: noticeText(n) })).filter((n) => n.text)
     }, 500)
   } catch {
@@ -3809,7 +3840,7 @@ async function cmdStatus() {
     `  log:      ${logFilePath()}`,
   )
   await checkIngestion(cfg, gatewayBaseUrl())
-  const health = readJsonSafe(healthPath(), {})
+  const health = readHealth(healthScope())
   lines.push(`  capture health: ${Object.keys(health.incidents ?? {}).length ? "" : "no open incident"}`.trimEnd(),
     ...describeIncidents(health, when).map((line) => `    - ${line}`))
   const unreadable = unreadableCodexRollouts()

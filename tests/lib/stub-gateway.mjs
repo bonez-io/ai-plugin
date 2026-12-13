@@ -9,7 +9,7 @@ import { createServer } from "node:http"
 import { createServer as createTlsServer } from "node:https"
 
 export function startStubGateway({ tls } = {}) {
-  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [], orgRepos: [], imports: [], telemetry: [] }
+  const calls = { presign: [], put: [], complete: [], start: [], events: [], pairings: [], pairingJoin: [], pairingResult: [], pairingProgress: [], orgRepos: [], imports: [], telemetry: [], forbidden: [] }
   // The live-session routes answer with these; a test sets them to replay an old gateway (403).
   // `pairing` drives the connect flow's two public routes: each poll of /connect/pairing-result takes
   // the next of `steps` (the last one repeats); `sessions` is the answer, its key returned once.
@@ -17,8 +17,11 @@ export function startStubGateway({ tls } = {}) {
   // server from before the route does. `{ status, body }` answers that.
   const answers = {
     start: 200, events: 200, authServer: null, pairingProgress: 200, orgRepos: null,
-    // GET /api/import: the caller's own import history, [{ upload_id, state }]; null answers 404, as an older server does.
-    // `{ status, body }` answers that. Telemetry counts are recorded in calls.telemetry (204).
+    // POST /api/import/status { upload_ids }: [{ upload_id, state }] for those ids; null answers 404, as an older server
+    // does. `{ status, body }` answers that, `body` being a list or a function of the asked ids. A malformed request
+    // (not at most 20 ids of 32 lowercase hex) is refused 422, so a test fails on it. The caller's whole import history
+    // (GET /api/import) is closed to upload credentials: any such request is recorded in calls.forbidden and refused 403.
+    // Telemetry counts are recorded in calls.telemetry (204).
     imports: null, presignStatus: 200, completeStatus: 200,
     pairing: { create: 201, join: 200, steps: ["waiting"], sessions: null, code: "K7QM-4XPA", secret: "s3cret-poll-token" },
   }
@@ -39,7 +42,7 @@ export function startStubGateway({ tls } = {}) {
       }
       if (req.method === "POST" && req.url === "/api/import/presign") {
         uploadSeq += 1
-        const uploadId = `up-${uploadSeq}`
+        const uploadId = uploadSeq.toString(16).padStart(32, "0")
         let parsedBody = {}
         try {
           parsedBody = JSON.parse(body.toString("utf8") || "{}")
@@ -139,10 +142,28 @@ export function startStubGateway({ tls } = {}) {
         return
       }
 
-      if (req.method === "GET" && req.url.startsWith("/api/import?") && answers.imports) {
-        calls.imports.push({ headers: { ...req.headers }, url: req.url })
+      if (req.method === "GET" && (req.url === "/api/import" || req.url.startsWith("/api/import?"))) {
+        calls.forbidden.push({ headers: { ...req.headers }, url: req.url })
+        res.writeHead(403, { "content-type": "application/json" })
+        res.end(JSON.stringify({ detail: "an upload credential cannot read the import history" }))
+        return
+      }
+
+      if (req.method === "POST" && req.url === "/api/import/status" && answers.imports) {
+        let asked
+        try { asked = JSON.parse(body.toString("utf8")) } catch { asked = undefined }
+        const ids = asked?.upload_ids
+        const valid = Object.keys(asked ?? {}).join() === "upload_ids" && req.headers["content-type"] === "application/json" &&
+          Array.isArray(ids) && ids.length > 0 && ids.length <= 20 && ids.every(id => /^[0-9a-f]{32}$/.test(id)) && new Set(ids).size === ids.length
+        calls.imports.push({ headers: { ...req.headers }, ids: Array.isArray(ids) ? ids : [], valid })
+        if (!valid) {
+          res.writeHead(422, { "content-type": "application/json" })
+          res.end(JSON.stringify({ detail: "bad request" }))
+          return
+        }
+        const rows = typeof answers.imports.body === "function" ? answers.imports.body(ids) : (answers.imports.body ?? [])
         res.writeHead(answers.imports.status ?? 200, { "content-type": "application/json" })
-        res.end(JSON.stringify(answers.imports.body ?? []))
+        res.end(JSON.stringify(rows))
         return
       }
 

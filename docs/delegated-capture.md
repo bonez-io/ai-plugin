@@ -81,9 +81,18 @@ Each incident is told **once**, however many attempts fail while it is open, and
 when the next upload (or import) succeeds. An incident that ends before it was shown is never shown at all. Silence is
 not a failure: no sessions, no uploads and no answer from a server that does not report import status raise nothing.
 
-After an upload is accepted, the plugin asks `GET /api/import?limit=50` (the caller's own import history) at most every
-five minutes while some uploads are unconfirmed, and reads only `upload_id` and `state`. A server that does not answer,
-or does not allow it, changes nothing. `status` prints the open incidents.
+After an upload is accepted, the plugin remembers its upload id. While some are unconfirmed it asks, at most every five
+minutes, `POST /api/import/status` with `{ "upload_ids": [...] }`: only this computer's own pending ids for the current
+sign-in, at most 20, each 32 lowercase hex characters (anything else is never kept or sent). The answer is
+`[{ "upload_id", "state" }]` with `state` one of `uploading`, `processing`, `processed`, `partial`, `failed`; the plugin
+reads nothing else and ignores rows for ids it did not ask about. It never requests the import history (`GET /api/import`),
+which upload credentials may not read. A server that does not answer, or does not allow the request, changes nothing.
+`status` prints the open incidents.
+
+Health belongs to one sign-in: the server, the organization and the account. When another sign-in takes over on this
+computer, the earlier one's waiting upload ids, open incidents and unshown notices are dropped, never sent to the new
+sign-in's server or shown to its user, and the new sign-in starts with none. A status request is sent only with the
+sign-in its ids belong to, and an answer that arrives after the sign-in changed is not recorded.
 
 When telemetry is on (`BONEZ_TELEMETRY` is not `0` and the credential does not turn it off), the plugin counts each
 incident change once: `{ "event": "capture_health", "harness", "version", "kind", "state" }` with `kind` one of
