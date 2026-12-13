@@ -5,6 +5,9 @@ what you tried, what broke and what you decided. It works in Claude Code (termin
 Claude Desktop), Codex (CLI and app) and Cursor.
 
 - **What is sent:** your messages, the agent's replies, and its tool calls and results.
+- **OpenCode:** only visible messages and replies, plus identifiers for GitHub PRs created with `gh pr create`
+  in a connected repository. The plugin checks nested agents locally and includes their session IDs in order
+  from the main session to the creator. It omits child transcripts, commands, raw tool output and forks.
 - **What is removed first, on your machine:** API keys, tokens, private keys, passwords and
   connection strings.
 - **Who can read it:** people in your Bonez organization.

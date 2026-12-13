@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
+import { createdPrs } from "./created-prs.js"
 import { captureOpenCode, openCodeCaptureConfig, openCodeUploadedAt } from "../bin/bonez-session-sync.mjs"
 
 const run = promisify(execFile)
@@ -8,7 +9,7 @@ const DAY = 86_400_000
 const QUIET_MS = 10 * 60_000
 export const RECENT_DAYS = 14
 export const MAX_SESSIONS = 100
-const STORAGE_KEY = "backfill"
+const STORAGE_KEY = "backfill-pr-v1"
 
 const opencodeBin = () => process.env.BONEZ_OPENCODE_BIN || "opencode"
 
@@ -52,7 +53,11 @@ export async function backfillOpenCode({ directory, store, days = RECENT_DAYS, n
       const out = await exportSession(s.id, s.directory, { exec })
       if (!out) continue
       const info = { ...out.info, id: s.id, location: { directory: s.directory } }
-      const sent = await captureOpenCode(info, () => out.messages)
+      const sent = await captureOpenCode(info, () => out.messages,
+        records => createdPrs(info, records, async id => {
+          const child = await exportSession(id, s.directory, { exec })
+          return { info: child?.info, readMessages: () => child.messages }
+        }))
       if (sent) saved++
       // Done once sent, or when an upload of this very state is on record (unchanged since): a session left out
       // by capture's rules is asked about again, as the person may widen them.

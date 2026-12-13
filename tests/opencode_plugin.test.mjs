@@ -246,7 +246,7 @@ test("backfill reads `opencode session list` and `session export`, never the dat
   assert.deepEqual(calls[0], ["session", "list", "--format", "json", "--max-count", "100"])
   assert.deepEqual(exported(), ["ses_bf_recent", "ses_bf_silent"], "the old and the still-running sessions are not exported")
   assert.deepEqual(first, { saved: 1, considered: 2 })
-  assert.deepEqual(Object.keys(await store.get("backfill")), ["ses_bf_recent"])
+  assert.deepEqual(Object.keys(await store.get("backfill-pr-v1")), ["ses_bf_recent"])
   assert.equal(gateway.calls.presign.at(-1).headers.authorization, "Bearer computer-token")
   calls.length = 0
   const again = await backfillOpenCode({ directory: repo, store, exec, now })

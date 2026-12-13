@@ -1,5 +1,6 @@
 import { captureOpenCode } from "../bin/bonez-session-sync.mjs"
 import { backfillOpenCode } from "./backfill.js"
+import { createdPrs } from "./created-prs.js"
 import { registerContent } from "./content.js"
 import { registerMcp } from "./mcp.js"
 import { registerOnboarding } from "./onboarding.js"
@@ -16,6 +17,7 @@ export default {
     await registerOnboarding(ctx)
     const controller = new AbortController()
     const { signal } = controller
+    const childReceipts = new Map()
     const events = ctx.event.subscribe({
       types: ["session.execution.succeeded", "session.execution.interrupted", "session.execution.failed"],
       signal,
@@ -24,10 +26,17 @@ export default {
       for await (const event of events) {
         if (signal.aborted || (event.location && event.location.directory !== ctx.location.directory)) continue
         try {
-          const sessionID = event.data.sessionID
-          const session = await ctx.session.get({ sessionID })
-          if (session.location?.directory !== ctx.location.directory) continue
-          await captureOpenCode(session, () => ctx.session.context({ sessionID }))
+          let session = await ctx.session.get({ sessionID: event.data.sessionID })
+          // A child can finish after the root's final turn. Refresh the root, never upload the child.
+          for (let i = 0; i < 8 && session.parentID && !session.fork &&
+              session.location?.directory === ctx.location.directory; i++) {
+            session = await ctx.session.get({ sessionID: session.parentID })
+          }
+          if (session.location?.directory !== ctx.location.directory || session.parentID) continue
+          await captureOpenCode(session, () => ctx.session.context({ sessionID: session.id }),
+            records => createdPrs(session, records, async sessionID => ({
+              info: await ctx.session.get({ sessionID }), readMessages: () => ctx.session.context({ sessionID }),
+            }), childReceipts))
         } catch {
           console.warn("Bonez: could not capture a completed OpenCode turn.")
         }

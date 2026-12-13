@@ -1449,7 +1449,9 @@ function buildBundle({ agent, scope, repos, conversation, scrubReport }) {
 }
 
 function contentHashOf(conversation) {
-  return createHash("sha256").update(JSON.stringify(conversation.messages)).digest("hex")
+  const hash = createHash("sha256").update(JSON.stringify(conversation.messages))
+  if (conversation.createdPrs) hash.update(JSON.stringify(conversation.createdPrs))
+  return hash.digest("hex")
 }
 
 // The debounce + no-op-if-unchanged guard (SPEC §3.2 step 2). Returns a skip reason string, or
@@ -1784,7 +1786,7 @@ export function openCodeCaptureConfig(cwd) {
     inCaptureScope(cfg, cwd) && captureGatewayAllowed(gatewayBaseUrl()) && !signInMismatch(cfg, gatewayBaseUrl()) && cfg || undefined
 }
 
-export async function captureOpenCode(session, readMessages) {
+export async function captureOpenCode(session, readMessages, readPrs) {
   const cwd = session.location?.directory
   const allowed = () => openCodeCaptureConfig(cwd)
   if (!cwd || session.parentID || session.fork || !session.id || !allowed()) return
@@ -1804,8 +1806,18 @@ export async function captureOpenCode(session, readMessages) {
       ...(m.id && { sourceId: m.id }), ...(m.time?.created && { ts: m.time.created }) })
   }
   if (!messages.some(m => m.role === "user")) return
+  let createdPrs = []
+  if (readPrs) {
+    const scope = await orgScope()
+    if (scope.known) {
+      const owned = new Set(scope.repos)
+      createdPrs = (await readPrs(records)).filter(({ pr }) => owned.has(normalizeRepoId(`github.com/${pr.split("#")[0]}`)))
+    }
+    if (!allowed()) return
+  }
   const { scope, repos } = captureScope(cfg)
   return uploadConversation({ agent: "opencode", cfg, scope, repos, scrubber, conversation: {
+    ...(createdPrs.length && { createdPrs }),
     agent: "opencode", sessionId: session.id, workspacePath: cwd, repo: repoFor(cwd, repos),
     title: messages.find(m => m.role === "user").text.slice(0, 120), messages,
     createdAt: messages[0].ts, updatedAt: messages.at(-1).ts,
