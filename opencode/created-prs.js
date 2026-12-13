@@ -10,7 +10,7 @@ function created(state) {
   // Require the create itself, not "view", a pasted URL, or a failed create with a fallback.
   const match = command.match(/(?:^|&&|;|\n)\s*gh\s+pr\s+create\s+([^\n]*)$/)
   if (!match || /--dry-run|[;`]|&&|\$\(/.test(match[1]) ||
-      (match[1].includes("|") && !/^[^|]*\|\s*tail -1\s*$/.test(match[1]))) return
+      (match[1].includes("|") && !/^[^|]*\|\s*tail\s+-(?:n\s+)?[1-9]\d*\s*$/.test(match[1]))) return
   const repo = match[1].match(/(?:^|\s)(?:--repo|-R)[ =]([\w.-]+\/[\w.-]+)(?:\s|$)/)?.[1]
   if (!repo) return
   const output = state.content.filter(p => p.type === "text").map(p => p.text).join("\n")

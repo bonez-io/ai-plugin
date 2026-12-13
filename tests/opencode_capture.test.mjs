@@ -74,6 +74,8 @@ test("only an unambiguous creation on a verified nested path reaches the root", 
       shell(4, "create", 1), shell(5, "create --dry-run"), shell(6, "create || echo"), shell(7, "create | echo")) },
     [other]: { info: { ...info, id: other, parentID: second }, readMessages: () => turn(shell(8)) },
   }
-  assert.deepEqual(await createdPrs(info, turn(shell(1), child(first), child(other)), id => children[id]),
+  const rootCall = shell(1)
+  rootCall.state.input.command += " 2>&1 | tail -3"
+  assert.deepEqual(await createdPrs(info, turn(rootCall, child(first), child(other)), id => children[id]),
     [{ pr: "acme/app#1", via: [] }, { pr: "acme/app#2", via: [first, second] }])
 })
