@@ -1,5 +1,6 @@
 // The OpenCode 2 plugin (opencode/): its Bonez server entry with a pinned OAuth client, skills and commands, the
 // one-line sign-in hint, saving with the computer credential, and the CLI backfill.
+import "./lib/isolated-env.mjs"
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
@@ -9,6 +10,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 import { startStubGateway } from "./lib/stub-gateway.mjs"
+import { assertNoCredentialHelperCalls } from "./lib/isolated-env.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const root = mkdtempSync(join(tmpdir(), "bonez-ocp-"))
@@ -44,7 +46,7 @@ before(async () => {
   backfill = await import("../opencode/backfill.js")
   plugin = (await import("../opencode/server.js")).default
 })
-after(async () => { await gateway.close(); rmSync(root, { recursive: true, force: true }) })
+after(async () => { await gateway.close(); rmSync(root, { recursive: true, force: true }); assertNoCredentialHelperCalls() })
 
 // ---------------------------------------------------------------------------------- the computer credential
 
