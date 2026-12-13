@@ -12,6 +12,7 @@
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { readCredential } from "./credential.mjs"
+import { KINDS } from "./health.mjs"
 
 export const ENDPOINT = "/api/plugin/telemetry"
 export const SEND_TIMEOUT_MS = 1_500
@@ -40,6 +41,14 @@ export function countFor({ harness, version, hook, items, ms, ok }) {
   }
 }
 
+// { event: "capture_health", harness, version, kind, state }: that a capture incident opened or ended, and which of the
+// four kinds (bin/lib/health.mjs). Counted when the incident changes, never per attempt. A server from before this
+// count refuses it, which is harmless: a count that does not arrive is lost.
+export function healthCountFor({ harness, version, kind, state }) {
+  if (!HARNESSES.has(harness) || !KINDS.includes(kind) || !["opened", "recovered"].includes(state)) return undefined
+  return { event: "capture_health", harness, version: typeof version === "string" ? version.slice(0, 32) : "", kind, state }
+}
+
 // One POST of `count` with `credential`, with a short deadline. Returns whether the server took it. Never throws.
 // `signal` replaces the deadline (a test ends a request it has watched arrive).
 export async function send(count, credential, { timeoutMs = SEND_TIMEOUT_MS, signal } = {}) {
@@ -65,7 +74,7 @@ export async function send(count, credential, { timeoutMs = SEND_TIMEOUT_MS, sig
 export function record(fields, { start = spawn } = {}) {
   try {
     if (!enabled() || !readCredential()) return false
-    const count = countFor(fields)
+    const count = fields?.event === "capture_health" ? healthCountFor(fields) : countFor(fields)
     if (!count) return false
     const child = start(process.execPath, [SELF, "send", JSON.stringify(count)], { detached: true, stdio: "ignore", windowsHide: true })
     child.on?.("error", () => {})
@@ -81,7 +90,9 @@ export function record(fields, { start = spawn } = {}) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === "send") {
   try {
     const raw = JSON.parse(process.argv[3])
-    await send(countFor({ harness: raw.harness, version: raw.version, hook: raw.hook, items: raw.items, ms: raw.ms, ok: raw.ok }), readCredential())
+    await send(raw.event === "capture_health"
+      ? healthCountFor({ harness: raw.harness, version: raw.version, kind: raw.kind, state: raw.state })
+      : countFor({ harness: raw.harness, version: raw.version, hook: raw.hook, items: raw.items, ms: raw.ms, ok: raw.ok }), readCredential())
   } catch {
     // A count is never worth a message.
   }

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
-import { createdPrs } from "./created-prs.js"
+import { delegation } from "./delegation.js"
 import { captureOpenCode, openCodeCaptureConfig, openCodeUploadedAt } from "../bin/bonez-session-sync.mjs"
 
 const run = promisify(execFile)
@@ -13,7 +13,7 @@ const STORAGE_KEY = "backfill-pr-v1"
 
 const opencodeBin = () => process.env.BONEZ_OPENCODE_BIN || "opencode"
 
-async function opencode(args, cwd) {
+export async function opencodeCli(args, cwd) {
   // The CLI only: the SQLite store behind it is never opened. A session export is JSON on stdout.
   const { stdout } = await run(opencodeBin(), args, { cwd, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, shell: process.platform === "win32" })
   return JSON.parse(stdout)
@@ -21,13 +21,13 @@ async function opencode(args, cwd) {
 
 // The sessions of the project at `directory`, newest first, as `opencode session list --format json` prints them:
 // [{ id, title, updated, created, projectId, directory }].
-export async function listSessions(directory, { limit = MAX_SESSIONS, exec = opencode } = {}) {
+export async function listSessions(directory, { limit = MAX_SESSIONS, exec = opencodeCli } = {}) {
   const list = await exec(["session", "list", "--format", "json", "--max-count", String(limit)], directory)
   return Array.isArray(list) ? list.filter(s => s && typeof s.id === "string" && typeof s.directory === "string") : []
 }
 
 // `opencode session export <id>`: { info, messages }, the same visible conversation ctx.session.context returns.
-export async function exportSession(id, directory, { exec = opencode } = {}) {
+export async function exportSession(id, directory, { exec = opencodeCli } = {}) {
   const out = await exec(["session", "export", id], directory)
   return out && out.info && Array.isArray(out.messages) ? out : undefined
 }
@@ -54,7 +54,7 @@ export async function backfillOpenCode({ directory, store, days = RECENT_DAYS, n
       if (!out) continue
       const info = { ...out.info, id: s.id, location: { directory: s.directory } }
       const sent = await captureOpenCode(info, () => out.messages,
-        records => createdPrs(info, records, async id => {
+        records => delegation(info, records, async id => {
           const child = await exportSession(id, s.directory, { exec })
           return { info: child?.info, readMessages: () => child.messages }
         }))

@@ -1,6 +1,6 @@
-import { captureOpenCode } from "../bin/bonez-session-sync.mjs"
+import { captureOpenCode, takeHealthNotices } from "../bin/bonez-session-sync.mjs"
 import { backfillOpenCode } from "./backfill.js"
-import { createdPrs } from "./created-prs.js"
+import { delegation } from "./delegation.js"
 import { registerContent } from "./content.js"
 import { registerMcp } from "./mcp.js"
 import { registerOnboarding } from "./onboarding.js"
@@ -15,7 +15,7 @@ export default {
     await registerContent(ctx)
     await registerSystemModel(ctx)
     let capturePaused = false
-    await registerOnboarding(ctx, () => capturePaused)
+    await registerOnboarding(ctx, () => capturePaused, takeHealthNotices)
     const controller = new AbortController()
     const { signal } = controller
     const childReceipts = new Map()
@@ -36,7 +36,7 @@ export default {
           if (session.location?.directory !== ctx.location.directory || session.parentID) continue
           capturePaused = false
           await captureOpenCode(session, () => ctx.session.context({ sessionID: session.id }),
-            records => createdPrs(session, records, async sessionID => ({
+            records => delegation(session, records, async sessionID => ({
               info: await ctx.session.get({ sessionID }), readMessages: () => ctx.session.context({ sessionID }),
             }), childReceipts), () => { capturePaused = true })
         } catch {

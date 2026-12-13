@@ -68,6 +68,8 @@ import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
 import { RECONNECT, signInId, credentialFile, withCredentialStore, SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
+import { describeIncidents, dueForCheck, failureKind, noteAccepted, noteAttempt, noteImports, noticeText, takeOutbox } from "./lib/health.mjs"
+import { record as recordTelemetry } from "./lib/telemetry.mjs"
 import { exportGrokSession, findGrokSession, grokIdFromPath, grokPayload, grokSessionCwd, grokSessionFiles, parseGrokSession } from "./lib/grok.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
@@ -1452,6 +1454,10 @@ function buildBundle({ agent, scope, repos, conversation, scrubReport }) {
 function contentHashOf(conversation) {
   const hash = createHash("sha256").update(JSON.stringify(conversation.messages))
   if (conversation.createdPrs) hash.update(JSON.stringify(conversation.createdPrs))
+  // Only when there is a delegation tree: a session without one keeps the hash it had before these fields existed.
+  if (conversation.delegatedSessions || conversation.delegationTruncated) {
+    hash.update(JSON.stringify([conversation.delegatedSessions ?? [], conversation.delegationTruncated === true]))
+  }
   return hash.digest("hex")
 }
 
@@ -1698,7 +1704,9 @@ async function uploadGrok({ cfg, sessionId, transcriptPath, cwd }) {
   return uploadConversation({ agent: "grok", cfg, scope, repos, conversation, scrubber })
 }
 
-async function uploadConversation({ agent, cfg, scope, repos, conversation, scrubber }) {
+// Returns true once the server accepted the upload. `outcome`, when given, says why nothing was sent: its `reason` is
+// "unchanged", "other_organization", "address_unusable", "sign_in_mismatch" or "upload_failed".
+async function uploadConversation({ agent, cfg, scope, repos, conversation, scrubber }, outcome = {}) {
   const dedupKey = agent === "codex" ? codexTranscriptId(conversation.sessionId) : conversation.sessionId
   const messageCount = conversation.messages.length
   const contentHash = contentHashOf(conversation)
@@ -1709,12 +1717,14 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
     ? state[dedupKey]?.contentHash === contentHash && "unchanged since last upload"
     : shouldSkip(state, dedupKey, messageCount, contentHash)
   if (skipReason) {
+    outcome.reason = "unchanged"
     await log(`upload: session=${dedupKey} agent=${agent} skipped — ${skipReason}`)
     return
   }
   // A checkout of another organization's repository stays on this computer, whatever the capture scope says.
   const verdict = await orgVerdict(conversation.workspacePath)
   if (verdict.inOrg === false) {
+    outcome.reason = "other_organization"
     await log(`upload: session=${dedupKey} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
     return
   }
@@ -1725,12 +1735,14 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   const wireAgent = wireAgentFor(agent)
 
   if (!captureGatewayAllowed(gatewayUrl)) {
+    outcome.reason = "address_unusable"
     recordAttempt({ ok: false, step: "presign", host: "", detail: "the server address is not a plain https address", short: "the configured server address is not usable" })
     await log("upload: skipped — the server address is not a plain https address")
     return
   }
   const mismatch = signInMismatch(cfg, gatewayUrl)
   if (mismatch) {
+    outcome.reason = "sign_in_mismatch"
     recordAttempt({ ok: false, step: "sign-in", host: mismatch.target, detail: `signed in to ${mismatch.signedIn}, not ${mismatch.target}`, short: `signed in to ${mismatch.signedIn}, not ${mismatch.target}` })
     await log(`upload: session=${dedupKey} agent=${agent} not sent — signed in to ${mismatch.signedIn}, but the server address is ${mismatch.target} (from ${gatewaySource()})`)
     return
@@ -1756,11 +1768,12 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
     if (!done.ok) throw httpError(done.status)
   } catch (err) {
     const failure = describeFailure(step, err.host ?? host, err)
-    recordAttempt({ ok: false, ...failure })
+    outcome.reason = "upload_failed"
+    recordAttempt({ ok: false, ...failure, kind: failureKind({ status: err?.status, message: String(err?.message ?? "") }) }, { agent })
     await log(`upload: session=${dedupKey} agent=${agent} ${failure.step} to ${failure.host} failed — ${failure.detail}`)
     return
   }
-  recordAttempt({ ok: true })
+  recordAttempt({ ok: true, uploadId: pre.json.upload_id }, { agent })
 
   recordUpload(dedupKey, {
     agent,
@@ -1772,11 +1785,19 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   await log(
     `upload: session=${dedupKey} agent=${agent} messages=${messageCount} redactions=${scrubReport.total} bytes=${gz.length} upload_id=${pre.json.upload_id} OK`,
   )
+  // Earlier uploads may have been read by now: ask the server, at most every few minutes.
+  await checkIngestion(cfg, gatewayUrl, { agent })
   return true
 }
 
 // When this computer last uploaded the OpenCode session `id` (epoch ms), or undefined.
 export const openCodeUploadedAt = (id) => loadState()[id]?.lastUploadedAt
+
+// The replay's checkpoint (opencode/replay.js) lives beside the other capture state, never anywhere else.
+export function openCodeReplayStore() {
+  const path = join(dataDir(), "opencode-replay.json")
+  return { read: () => readJsonSafe(path, null), write: (value) => writeJsonAtomic(path, value, 0o600) }
+}
 
 // The capture settings an OpenCode session in `cwd` would upload under, or undefined when it would not be saved.
 export function openCodeCaptureConfig(cwd, onReconnect) {
@@ -1792,15 +1813,24 @@ export function openCodeCaptureConfig(cwd, onReconnect) {
   return cfg
 }
 
-export async function captureOpenCode(session, readMessages, readPrs, onReconnect) {
+// What `readPrs` may return: the receipts alone (an array, as before), or the whole delegation record
+// { createdPrs, delegatedSessions, truncated, ambiguous }.
+const evidenceOf = (read) => Array.isArray(read) ? { createdPrs: read } : (read ?? {})
+
+// Everything capture would send for one OpenCode root session, without sending it: { skip } with the reason when the
+// session is not eligible, or { cfg, scope, repos, scrubber, conversation, evidence }. `evidence` also carries what
+// stays on this computer (counts of ambiguous or other-repository creations) for the replay report.
+export async function planOpenCode(session, readMessages, readPrs, onReconnect) {
   const cwd = session.location?.directory
   const allowed = () => openCodeCaptureConfig(cwd, onReconnect)
-  if (!cwd || session.parentID || session.fork || !session.id || !allowed()) return
+  if (!cwd || !session.id) return { skip: "invalid_session" }
+  if (session.parentID || session.fork) return { skip: session.fork ? "fork" : "child_session" }
+  if (!allowed()) return { skip: "capture_off" }
   const records = await readMessages()
   const cfg = allowed()
-  if (!cfg) return
+  if (!cfg) return { skip: "capture_off" }
   // A moved session may contain history from a directory outside the current opt-in.
-  if (cfg.scope !== "global" && records.some(m => m.type === "location-switched")) return
+  if (cfg.scope !== "global" && records.some(m => m.type === "location-switched")) return { skip: "location_switched" }
   const scrubber = new Scrubber()
   const messages = []
   for (const m of records) {
@@ -1811,23 +1841,51 @@ export async function captureOpenCode(session, readMessages, readPrs, onReconnec
     messages.push({ role: m.type, text: scrubber.scrubText(text), cwd,
       ...(m.id && { sourceId: m.id }), ...(m.time?.created && { ts: m.time.created }) })
   }
-  if (!messages.some(m => m.role === "user")) return
-  let createdPrs = []
+  if (!messages.some(m => m.role === "user")) return { skip: "no_visible_messages" }
+  let createdPrs = [], delegatedSessions = [], truncated = false, ambiguous = 0, otherRepository = 0, receiptsUnchecked = 0
+  let excluded = 0, unavailable = 0
   if (readPrs) {
+    const read = evidenceOf(await readPrs(records))
+    delegatedSessions = read.delegatedSessions ?? []
+    truncated = read.truncated === true
+    ambiguous = read.ambiguous ?? 0
+    excluded = read.excluded ?? 0
+    unavailable = read.unavailable ?? 0
     const scope = await orgScope()
     if (scope.known) {
       const owned = new Set(scope.repos)
-      createdPrs = (await readPrs(records)).filter(({ pr }) => owned.has(normalizeRepoId(`github.com/${pr.split("#")[0]}`)))
-    }
-    if (!allowed()) return
+      createdPrs = (read.createdPrs ?? []).filter(({ pr }) => owned.has(normalizeRepoId(`github.com/${pr.split("#")[0]}`)))
+      otherRepository = (read.createdPrs ?? []).length - createdPrs.length
+    } else receiptsUnchecked = (read.createdPrs ?? []).length
+    if (!allowed()) return { skip: "capture_off" }
   }
   const { scope, repos } = captureScope(cfg)
-  return uploadConversation({ agent: "opencode", cfg, scope, repos, scrubber, conversation: {
-    ...(createdPrs.length && { createdPrs }),
-    agent: "opencode", sessionId: session.id, workspacePath: cwd, repo: repoFor(cwd, repos),
-    title: messages.find(m => m.role === "user").text.slice(0, 120), messages,
-    createdAt: messages[0].ts, updatedAt: messages.at(-1).ts,
-  } })
+  return { agent: "opencode", cfg, scope, repos, scrubber,
+    evidence: { createdPrs: createdPrs.length, delegatedSessions: delegatedSessions.length, truncated, ambiguous, excluded, unavailable, otherRepository, receiptsUnchecked },
+    conversation: {
+      ...(createdPrs.length && { createdPrs }),
+      ...((delegatedSessions.length || truncated) && { delegatedSessions, delegationTruncated: truncated }),
+      agent: "opencode", sessionId: session.id, workspacePath: cwd, repo: repoFor(cwd, repos),
+      title: messages.find(m => m.role === "user").text.slice(0, 120), messages,
+      createdAt: messages[0].ts, updatedAt: messages.at(-1).ts,
+    } }
+}
+
+// Whether the server already has exactly this state of the session from this computer.
+export const openCodeCurrent = (plan) => loadState()[plan.conversation.sessionId]?.contentHash === contentHashOf(plan.conversation)
+
+export async function captureOpenCode(session, readMessages, readPrs, onReconnect, outcome) {
+  const plan = await planOpenCode(session, readMessages, readPrs, onReconnect)
+  if (plan.skip) {
+    if (outcome) outcome.reason = plan.skip
+    return
+  }
+  return uploadOpenCodePlan(plan, outcome)
+}
+
+export function uploadOpenCodePlan(plan, outcome) {
+  const { skip: _skip, evidence: _evidence, ...upload } = plan
+  return uploadConversation(upload, outcome)
 }
 
 async function cmdUpload(agent, event, payloadFile) {
@@ -2254,16 +2312,72 @@ function describeFailure(step, host, err) {
   return { step, host, detail: code && code !== message ? `${code}: ${message}` : message, short }
 }
 
-function recordAttempt(attempt) {
+// Changes the health record under the state lock and hands what became newly notable to the surfaces. Health is
+// advisory: nothing here may fail an upload.
+function updateHealth(change, { agent, now = Date.now() } = {}) {
+  let notices = []
   try {
     withStateLock(() => {
-      const health = readJsonSafe(healthPath(), {})
-      health.attempts = [...(health.attempts ?? []), { at: Date.now(), ...attempt }].slice(-3)
-      writeJsonAtomic(healthPath(), health, 0o600)
+      const next = change(readJsonSafe(healthPath(), {}), now)
+      writeJsonAtomic(healthPath(), next.health, 0o600)
+      notices = next.notices ?? []
     })
   } catch {
     /* health is advisory */
   }
+  // One count per change of an incident (never per attempt), only when telemetry is on.
+  for (const { kind, state } of notices) {
+    recordTelemetry({ event: "capture_health", harness: agent, version: pluginVersion(), kind, state })
+  }
+  return notices
+}
+
+function recordAttempt(attempt, { agent, now } = {}) {
+  return updateHealth((health, at) => {
+    const next = noteAttempt(health, attempt.ok ? { ok: true } : { ok: false, kind: attempt.kind }, at)
+    const { uploadId: _id, kind: _kind, ...shown } = attempt
+    next.health.attempts = [...(health.attempts ?? []), { at, ...shown }].slice(-3)
+    return attempt.ok && attempt.uploadId ? { ...next, health: noteAccepted(next.health, attempt.uploadId, at) } : next
+  }, { agent, now })
+}
+
+// Asks the server what became of the uploads it accepted (GET /api/import, the caller's own history), at most every
+// few minutes and only while some are unconfirmed. A server that does not answer, or does not allow it for this
+// sign-in, changes nothing: only an explicit "failed" or a long "still processing" is an incident.
+async function checkIngestion(cfg, gatewayUrl, { agent, now = Date.now(), timeoutMs = 4_000 } = {}) {
+  try {
+    if (!dueForCheck(readJsonSafe(healthPath(), {}), now)) return
+    // The same destination rules as an upload: the sign-in goes only to the server it belongs to.
+    if (!captureGatewayAllowed(gatewayUrl) || signInMismatch(cfg, gatewayUrl)) return
+    let rows
+    try {
+      const bearer = await resolveBearer(cfg, gatewayUrl)
+      const res = await fetch(`${gatewayUrl}/api/import?limit=50`, { redirect: "error", headers: httpHeaders(bearer), signal: AbortSignal.timeout(timeoutMs) })
+      if (res.ok) rows = await res.json()
+    } catch {
+      /* try again later */
+    }
+    if (Array.isArray(rows)) updateHealth((health, at) => noteImports(health, rows, at), { agent, now })
+    else updateHealth((health) => ({ health: { ...health, checkedAt: now } }), { agent, now })
+  } catch {
+    /* advisory */
+  }
+}
+
+// The notices a surface has not shown yet, each exactly once: [{ kind, state, text }].
+export function takeHealthNotices() {
+  let notices = []
+  try {
+    withStateLock(() => {
+      const next = takeOutbox(readJsonSafe(healthPath(), {}))
+      if (!next.notices.length) return
+      writeJsonAtomic(healthPath(), next.health, 0o600)
+      notices = next.notices.map((n) => ({ ...n, text: noticeText(n) })).filter((n) => n.text)
+    }, 500)
+  } catch {
+    /* advisory */
+  }
+  return notices
 }
 
 function lastSuccessAt() {
@@ -3694,6 +3808,10 @@ async function cmdStatus() {
     `  last successful upload: ${lastOk ? when(lastOk) : "never"}`,
     `  log:      ${logFilePath()}`,
   )
+  await checkIngestion(cfg, gatewayBaseUrl())
+  const health = readJsonSafe(healthPath(), {})
+  lines.push(`  capture health: ${Object.keys(health.incidents ?? {}).length ? "" : "no open incident"}`.trimEnd(),
+    ...describeIncidents(health, when).map((line) => `    - ${line}`))
   const unreadable = unreadableCodexRollouts()
   if (unreadable) lines.push(`  ${zstdNotice(unreadable)}`)
   console.log(lines.join("\n"))
@@ -3886,6 +4004,7 @@ const isMain = (() => {
 if (isMain) await main()
 
 export {
+  checkIngestion,
   allBackfillTargets,
   pluginVersion,
   recordToolUse,

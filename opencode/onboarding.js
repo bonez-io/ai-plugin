@@ -1,9 +1,15 @@
 export const SIGN_IN_LINE =
   "The Bonez server is configured in OpenCode but not signed in yet. Signing in (/mcps, then bonez) adds the Bonez tools and the team context saved for this repository."
 
+const PAUSED_LINE =
+  "Bonez session saving is paused because its sign-in expired or was refused. Tell the user once that /bonez-setup login reconnects it with the existing settings."
+
 // One line, once per session, in the session's context (never in a tool description) while the Bonez server
 // waits for its sign-in.
-export async function registerOnboarding(ctx, capturePaused = () => false) {
+//
+// `takeNotices` returns the capture-health notices nobody has shown yet ({ kind, state, text }); each one is handed
+// out once, to whichever session builds its context first, so an incident is told once however many sessions run.
+export async function registerOnboarding(ctx, capturePaused = () => false, takeNotices = () => []) {
   const told = new Set()
   const needsSignIn = async () => {
     try {
@@ -14,13 +20,18 @@ export async function registerOnboarding(ctx, capturePaused = () => false) {
     }
   }
   await ctx.session.hook("context", async ({ sessionID, system }) => {
-    if (told.has(sessionID)) return
+    let notices = []
+    try { notices = takeNotices() } catch { /* advisory */ }
     const reconnect = capturePaused()
+    // The pause line already says it for a refused sign-in.
+    for (const { kind, text } of notices) {
+      if (reconnect && kind === "refresh_rejected") continue
+      system.push({ type: "text", text: `${text} Tell the user once, in one short sentence.` })
+    }
+    if (told.has(sessionID)) return
     if (!reconnect && !(await needsSignIn())) return
     told.add(sessionID)
     if (told.size > 300) told.delete(told.values().next().value)
-    system.push({ type: "text", text: reconnect
-      ? "Bonez session saving is paused because its sign-in expired or was refused. Tell the user once that /bonez-setup login reconnects it with the existing settings."
-      : SIGN_IN_LINE })
+    system.push({ type: "text", text: reconnect ? PAUSED_LINE : SIGN_IN_LINE })
   })
 }
