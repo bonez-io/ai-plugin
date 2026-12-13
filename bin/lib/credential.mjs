@@ -13,6 +13,7 @@
 // `token` is a key from the connect page (no refresh token, no expiry) or an OAuth access token (refreshed
 // here with its refresh token). Node built-ins only (Node 18+).
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -146,13 +147,11 @@ const unhex = (text) => /^[0-9a-f]+$/i.test(text) && text.length % 2 === 0 && !t
 
 // The saved credential, or undefined. The file first (no process to start), then the keychain.
 export function readCredential() {
-  let found
   try {
-    found = parse(readFileSync(credentialFile(), "utf8"))
-  } catch {
-    // no file
+    return parse(readFileSync(credentialFile(), "utf8"))
+  } catch (err) {
+    if (err.code !== "ENOENT") return undefined
   }
-  if (found) return found
   if (storeKind() === "keychain") {
     const text = keychainRead()
     if (text) return parse(unhex(text))
@@ -196,12 +195,12 @@ export const hasScope = (credential, scope) => normalizeScopes(credential?.scope
 export const savingOn = (credential) => Boolean(credential?.session_saving) && hasScope(credential, SCOPE_SESSIONS)
 
 export function setSessionSaving(on) {
-  const credential = readCredential()
-  if (!credential) return undefined
-  if (credential.session_saving === Boolean(on)) return credential
-  const next = { ...credential, session_saving: Boolean(on) }
-  writeCredential(next)
-  return next
+  return withCredentialStore((credential) => {
+    if (!credential || credential.session_saving === Boolean(on)) return credential
+    const next = { ...credential, session_saving: Boolean(on) }
+    writeCredential(next)
+    return next
+  })
 }
 
 // ---- refresh ----------------------------------------------------------------------------------
@@ -220,11 +219,23 @@ function takeLock(lock, timeoutMs = 5_000) {
           continue
         }
       } catch {
-        continue
+        // A contending writer may already have released it. Still respect the deadline.
       }
       if (Date.now() > deadline) return false
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
     }
+  }
+}
+
+// Short read/modify/write sections only. Login and opt-out need not wait for discovery or a token request.
+export function withCredentialStore(fn) {
+  const lock = `${credentialFile()}.write-lock`
+  if (!takeLock(lock)) throw new Error("Bonez sign-in is busy; try again shortly")
+  try {
+    kept = undefined
+    return fn(readCredential())
+  } finally {
+    rmSync(lock, { force: true })
   }
 }
 
@@ -270,8 +281,9 @@ const stale = (credential) => credential.expires_at !== null && Date.parse(crede
 // reads as stolen. Inside the lock the file is read again, since another process may have refreshed already.
 export async function freshCredential(credential = readCredential(), { throwing = false } = {}) {
   if (!credential) return undefined
-  if (!stale(credential)) return credential
   try {
+    if (credential.reconnect_required) throw new Error(RECONNECT)
+    if (!stale(credential)) return credential
     return await refresh(credential)
   } catch (err) {
     if (throwing) throw err
@@ -279,14 +291,32 @@ export async function freshCredential(credential = readCredential(), { throwing 
   }
 }
 
+// Only a refresh can carry a waiting worker across a token change. A new login, even with the
+// same client and organization, is a different sign-in. Never store a second copy of the old tokens.
+const generation = (c) => createHash("sha256").update(JSON.stringify([c.server, c.org, c.client_id, c.token, c.refresh_token])).digest("hex")
+export const signInId = (c) => c.sign_in_id ?? generation(c)
+const changed = () => new Error("Bonez sign-in changed; retry with the current settings")
+export const RECONNECT = "Bonez session capture needs a new sign-in. Run `bonez-session-sync.mjs login` to reconnect with the same capture settings."
+
 async function refresh(credential) {
-  if (!credential.refresh_token) throw new Error("the stored access token expired and there is no refresh token")
   const lock = `${credentialFile()}.lock`
-  const held = takeLock(lock)
+  if (!takeLock(lock)) throw new Error("Bonez sign-in refresh is busy; try again shortly")
   try {
-    const current = readCredential() ?? credential
+    kept = undefined
+    const current = readCredential()
+    if (!current) throw changed()
+    if (generation(current) !== generation(credential)) {
+      if (signInId(current) === signInId(credential) && !stale(current)) return current
+      throw changed()
+    }
     if (!stale(current)) return current
-    if (!current.refresh_token) throw new Error("the stored access token expired and there is no refresh token")
+    if (current.reconnect_required || !current.refresh_token) throw new Error(RECONNECT)
+    const commit = (fields) => withCredentialStore((latest) => {
+      if (!latest || generation(latest) !== generation(current)) throw changed()
+      const next = { ...latest, ...fields }
+      writeCredential(next)
+      return next
+    })
     const endpoint = await tokenEndpoint(current.server)
     if (!endpoint) throw new Error(`${new URL(current.server).host} does not say where to refresh a sign-in`)
     const res = await fetchJson(endpoint, {
@@ -295,27 +325,26 @@ async function refresh(credential) {
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: current.refresh_token, client_id: current.client_id || SHIPPED_CLIENT_ID }).toString(),
     })
     if (!res.ok || typeof res.json?.access_token !== "string") {
-      throw new Error(`refresh failed: ${res.json?.error_description ?? res.json?.error ?? `HTTP ${res.status}`}`)
+      // Never persist or print a provider's free-form description: it can contain credentials.
+      if ([401, 403].includes(res.status) || (res.status === 400 &&
+        ["invalid_grant", "invalid_client", "unauthorized_client", "unauthorized", "access_denied"].includes(res.json?.error))) {
+        commit({ reconnect_required: true })
+        throw new Error(RECONNECT)
+      }
+      throw new Error(`token service returned HTTP ${res.status}`)
     }
     const next = {
-      ...current,
+      sign_in_id: signInId(current),
       token: res.json.access_token,
       // Auth0 leaves the field out when it does not rotate.
       refresh_token: res.json.refresh_token ?? current.refresh_token,
       expires_at: new Date(Date.now() + (Number(res.json.expires_in) || 3600) * 1000).toISOString(),
     }
-    // The scopes the server granted now; the saved ones when it does not say.
-    if (typeof res.json.scope === "string") next.scopes = normalizeScopes(res.json.scope)
-    writeCredential(next)
-    return next
+    // A refresh can narrow the saved grant, never widen it. An omitted scope keeps the original grant.
+    if (typeof res.json.scope === "string") next.scopes = normalizeScopes(res.json.scope).filter(scope => current.scopes.includes(scope))
+    return commit(next)
   } finally {
-    if (held) {
-      try {
-        unlinkSync(lock)
-      } catch {
-        // gone already
-      }
-    }
+    rmSync(lock, { force: true })
   }
 }
 
@@ -324,5 +353,6 @@ async function refresh(credential) {
 export async function credentialFor(scope) {
   const credential = readCredential()
   if (!credential || (scope && !hasScope(credential, scope))) return undefined
-  return freshCredential(credential)
+  const fresh = await freshCredential(credential)
+  return scope && !hasScope(fresh, scope) ? undefined : fresh
 }

@@ -362,8 +362,14 @@ describe("OAuth credential lane", () => {
     const mod = await import("../bin/bonez-session-sync.mjs")
     const as = await startStubOAuth()
     try {
-      const cfg = { oauth: { accessToken: "at-live", refreshToken: "rt", expiresAt: Date.now() + 30 * 60_000 } }
-      assert.equal(await mod.resolveBearer(cfg, as.url), "at-live")
+      const cfg = { oauth: { gateway: as.url, accessToken: "at-live", refreshToken: "rt", expiresAt: Date.now() + 30 * 60_000 } }
+      const { writeCredential, clearCredential } = await import("../bin/lib/credential.mjs")
+      writeCredential({ server: as.url, token: "at-live", refresh_token: "rt", expires_at: new Date(cfg.oauth.expiresAt).toISOString() })
+      try {
+        assert.equal(await mod.resolveBearer(cfg, as.url), "at-live")
+      } finally {
+        clearCredential()
+      }
       assert.equal(as.calls.token.length, 0)
     } finally {
       await as.close()
@@ -371,7 +377,7 @@ describe("OAuth credential lane", () => {
   })
 
   test("resolveBearer: an expiring token refreshes, and the new one is persisted", async () => {
-    const mod = await import("../bin/bonez-session-sync.mjs")
+    const mod = await import("../bin/bonez-session-sync.mjs?oauth-refresh")
     const dataDir = freshDir("oauth-refresh")
     const as = await startStubOAuth({ rotateRefreshToken: "rt-2" })
     const savedDataDir = process.env.CLAUDE_PLUGIN_DATA
@@ -383,9 +389,9 @@ describe("OAuth credential lane", () => {
       const cfg = { enabled: true, scope: "global", repos: [],
                     oauth: { accessToken: "at-stale", refreshToken: "rt-1", expiresAt: Date.now() + 30_000,
                              clientId: "serverCliClient" } }
+      cfg.oauth.gateway = as.url
       writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg))
-
-      const bearer = await mod.resolveBearer(cfg, as.url)
+      const bearer = await mod.resolveBearer(mod.loadConfig(), as.url)
       assert.equal(bearer, "at-refreshed-1")
       assert.equal(as.calls.token[0].grant_type, "refresh_token")
       assert.equal(as.calls.token[0].refresh_token, "rt-1")
@@ -414,7 +420,7 @@ describe("OAuth credential lane", () => {
   })
 
   test("resolveBearer: a non-rotating AS keeps the refresh token it already had", async () => {
-    const mod = await import("../bin/bonez-session-sync.mjs")
+    const mod = await import("../bin/bonez-session-sync.mjs?oauth-norotate")
     const dataDir = freshDir("oauth-norotate")
     const as = await startStubOAuth({ rotateRefreshToken: null })
     const savedDataDir = process.env.CLAUDE_PLUGIN_DATA
@@ -422,8 +428,9 @@ describe("OAuth credential lane", () => {
     process.env.BONEZ_CREDENTIALS_FILE = join(dataDir, "credentials.json")
     try {
       const cfg = { oauth: { accessToken: "at-stale", refreshToken: "rt-keep", expiresAt: Date.now() - 1 } }
+      cfg.oauth.gateway = as.url
       writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg))
-      await mod.resolveBearer(cfg, as.url)
+      await mod.resolveBearer(mod.loadConfig(), as.url)
       const written = credentialIn(dataDir)
       // Storing null here would lock the user out of every future refresh silently.
       assert.equal(written.refresh_token, "rt-keep")
@@ -2594,6 +2601,65 @@ describe("capture says when it is set up but not working", () => {
     mkdirSync(store(home), { recursive: true })
     writeFileSync(join(store(home), "config.json"), JSON.stringify({ enabled: true, scope: "global", repos: [], apiKey: TEST_KEY, installedAt: "2026-08-01T00:00:00Z", ...extra }))
   }
+
+  test("a rejected computer sign-in never falls back to legacy OAuth; reconnect keeps repo opt-in", async () => {
+    const { home, env } = homeWith("mixed-signins")
+    const denied = await startStubOAuth({ denyWith: "unauthorized" })
+    const login = await startStubOAuth({ pendingPolls: 0 })
+    try {
+      env.BONEZ_GATEWAY_URL = denied.url
+      const settings = { enabled: true, scope: "repo", repos: [home] }
+      mkdirSync(store(home), { recursive: true })
+      const config = join(store(home), "config.json")
+      const file = join(home, ".bonez", "credentials.json")
+      writeFileSync(config, JSON.stringify({ ...settings, oauth: { gateway: denied.url, clientId: "old-client", accessToken: "old-access", refreshToken: "old-refresh" } }))
+      writeFileSync(file, JSON.stringify({ version: 1, server: denied.url, client_id: "shared-client", token: "shared-access", refresh_token: "shared-refresh",
+        expires_at: new Date(0).toISOString(), scopes: ["bonez:sessions"], session_saving: true }))
+      const results = await Promise.all([1, 2, 3].map(() => runCli(["status"], { env })))
+      assert.deepEqual(readJsonOr(config), settings)
+      assert.equal(denied.calls.token.length, 1)
+      assert.equal(denied.calls.token[0].client_id, "shared-client")
+      assert.equal(denied.calls.token[0].refresh_token, "shared-refresh")
+      assert.equal(readJsonOr(file).reconnect_required, true)
+      for (const r of results) assert.doesNotMatch(r.stdout + r.stderr, /old-refresh|shared-refresh|shared-access/)
+      assert.match((await runCli(["status"], { env })).stdout, /Reconnect.*login/)
+      assert.match((await start(env, home)).stdout, /login.*reconnect/)
+      assert.equal((await start(env, home)).stdout, "")
+      assert.equal(denied.calls.token.length, 1)
+      env.BONEZ_GATEWAY_URL = login.url
+      env.BONEZ_DEVICE_POLL_FLOOR_MS = "1"
+      const result = await runCli(["login"], { env })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readJsonOr(file).reconnect_required, undefined)
+      assert.equal(readJsonOr(file).session_saving, true)
+      assert.deepEqual(readJsonOr(config).repos, [home])
+      assert.equal(readJsonOr(config).scope, "repo")
+    } finally {
+      await denied.close()
+      await login.close()
+    }
+  })
+
+  test("a disabled computer sign-in stays off through migration and bare login", async () => {
+    const { home, env } = homeWith("disabled-migration")
+    const login = await startStubOAuth({ pendingPolls: 0 })
+    try {
+      env.BONEZ_GATEWAY_URL = login.url
+      env.BONEZ_DEVICE_POLL_FLOOR_MS = "1"
+      await installed(home, env, { scope: "repo", repos: [home] })
+      const file = join(home, ".bonez", "credentials.json")
+      writeFileSync(file, JSON.stringify({ version: 1, server: login.url, token: "shared-access", scopes: ["bonez:sessions"], session_saving: false }))
+      assert.equal((await start(env, home)).stdout, "")
+      assert.equal(readJsonOr(join(store(home), "config.json")).apiKey, undefined)
+      assert.equal(readJsonOr(file).token, "shared-access")
+      const result = await runCli(["login"], { env })
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(readJsonOr(file).session_saving, false)
+      assert.equal(readJsonOr(join(store(home), "config.json")).enabled, false)
+    } finally {
+      await login.close()
+    }
+  })
 
   test("status gives the same answer under the hook's environment and from a plain shell", async () => {
     const outputs = []

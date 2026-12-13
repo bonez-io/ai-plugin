@@ -219,9 +219,53 @@ describe("refresh", () => {
         c.writeCredential(${JSON.stringify(sample(refused.url, { token: "at-stale", refresh_token: "rt-1", expires_at: new Date(Date.now() - 1000).toISOString() }))})
         console.log(String(await c.freshCredential()), String(await c.credentialFor("bonez:read")))`)
       assert.equal(out.trim(), "undefined undefined")
+      assert.equal(refused.calls.token.length, 1)
     } finally {
       await refused.close()
     }
+  })
+
+  test("a refresh cannot overwrite logout or a new sign-in, or undo an opt-out", async () => {
+    const file = join(freshDir("cred-in-flight"), "credentials.json")
+    for (const change of ["logout", "login", "disable"]) {
+      const out = await nodeAsync(file, `
+        c.writeCredential(${JSON.stringify(expiring())})
+        const send = globalThis.fetch
+        globalThis.fetch = async (...args) => {
+          const response = await send(...args)
+          if (args[1]?.method === "POST") {
+            if ("${change}" === "logout") c.clearCredential()
+            if ("${change}" === "login") c.writeCredential(${JSON.stringify(sample(as.url))})
+            if ("${change}" === "disable") c.setSessionSaving(false)
+          }
+          return response
+        }
+        const result = await c.freshCredential()
+        console.log(JSON.stringify([result?.session_saving, c.readCredential()?.token, c.readCredential()?.session_saving]))`)
+      const [saving, token, stored] = JSON.parse(out)
+      if (change === "logout") assert.deepEqual([saving, token, stored], [null, null, null])
+      if (change === "login") assert.deepEqual([saving, token, stored], [null, key("one"), true])
+      if (change === "disable") {
+        assert.match(token, /^at-refreshed/)
+        assert.equal(saving, false)
+        assert.equal(stored, false)
+      }
+    }
+  })
+
+  test("temporary errors remain retryable and a narrower grant is checked before use", async () => {
+    const file = join(freshDir("cred-retry"), "credentials.json")
+    const out = await nodeAsync(file, `
+      c.writeCredential(${JSON.stringify(expiring())})
+      const send = globalThis.fetch
+      let attempts = 0
+      globalThis.fetch = (...args) => {
+        if (args[1]?.method !== "POST") return send(...args)
+        if (!attempts++) return new Response("", { status: 503 })
+        return Response.json({ access_token: "new-access", scope: "bonez:memory" })
+      }
+      console.log(JSON.stringify([await c.credentialFor("bonez:read"), await c.credentialFor("bonez:read"), attempts, c.readCredential().scopes]))`)
+    assert.deepEqual(JSON.parse(out), [null, null, 2, ["bonez:memory"]])
   })
 
   test("several hooks starting together refresh once: no refresh token is presented twice", async () => {
