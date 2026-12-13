@@ -63,6 +63,24 @@ const sample = (server, extra = {}) => ({
 })
 
 describe("the store", () => {
+  test("test workers cannot read, overwrite or delete OS credentials, even with keychain forced", { skip: process.platform === "win32" }, () => {
+    const home = freshDir("cred-no-os-store")
+    const marker = join(home, "called")
+    for (const name of ["security", "secret-tool"]) {
+      writeFileSync(join(home, name), `#!/bin/sh\necho called > "${marker}"\nexit 1\n`, { mode: 0o755 })
+    }
+    const out = node("", `
+      c.readCredential()
+      const where = c.writeCredential(${JSON.stringify(sample("https://gateway.bonez.io"))})
+      c.clearCredential()
+      console.log(where)`, {
+      HOME: home, PATH: home, BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "keychain",
+      NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT || "child-v8",
+    })
+    assert.equal(out.trim(), "file")
+    assert.equal(existsSync(marker), false)
+  })
+
   test("is a file, mode 600, that a read returns whole; the explicit file or data folder never reaches the keychain", () => {
     const dir = freshDir("cred-store")
     const file = join(dir, "sub", "credentials.json")
@@ -91,8 +109,9 @@ describe("the store", () => {
     mkdirSync(bin)
     const vault = join(home, "vault")
     // A stand-in for secret-tool: `store` keeps stdin, `lookup` prints it, `clear` forgets it.
-    writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\ncase "$1" in\n  store) cat > "${vault}" ;;\n  lookup) [ -f "${vault}" ] && cat "${vault}" || exit 1 ;;\n  clear) rm -f "${vault}" ;;\nesac\n`, { mode: 0o755 })
-    const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", BONEZ_CREDENTIALS_FILE: "", BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "" }
+    writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\ncase "$1" in\n  store) /bin/cat > "${vault}" ;;\n  lookup) [ -f "${vault}" ] && /bin/cat "${vault}" || exit 1 ;;\n  clear) /bin/rm -f "${vault}" ;;\nesac\n`, { mode: 0o755 })
+    // Only the fake executable is reachable in this subprocess.
+    const env = { HOME: home, PATH: bin, NODE_TEST_CONTEXT: "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", BONEZ_CREDENTIALS_FILE: "", BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "" }
     const out = JSON.parse(node("", `
       const where = c.writeCredential(${JSON.stringify(sample("https://gateway.bonez.io"))})
       const read = c.readCredential()

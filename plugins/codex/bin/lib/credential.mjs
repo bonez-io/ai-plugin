@@ -95,6 +95,9 @@ function onPath(name) {
 // "keychain" when this computer has one we can use and nothing asks for the file; else "file".
 // BONEZ_CREDENTIAL_STORE=file|keychain forces one (tests, shared machines).
 export function storeKind() {
+  // Node's test workers and their child processes inherit this marker. A temporary
+  // HOME does not isolate the OS credential store, even for a lookup or logout.
+  if (process.env.NODE_TEST_CONTEXT) return "file"
   const forced = process.env.BONEZ_CREDENTIAL_STORE
   if (forced === "file" || explicitFile()) return "file"
   if (process.platform === "darwin" && onPath("security")) return "keychain"

@@ -62,8 +62,10 @@ for (const name of readdirSync(join(HERE, "fixtures")).filter((n) => n.endsWith(
 // inheriting the real HOME can read, and WRITE, the developer's actual credential. That is not
 // hypothetical: an earlier revision of the store migration did exactly that during a test run
 // on this machine, copying a real store to the canonical path and then overwriting its config
-// with the test key. Pinning HOME here makes the whole class impossible.
+// with the test key. Pin HOME for files and force file storage for the OS keychain.
 const SANDBOX_HOME = mkdtempSync(join(tmpdir(), "bonez-session-sync-home-"))
+process.env.HOME = process.env.USERPROFILE = SANDBOX_HOME
+process.env.BONEZ_CREDENTIAL_STORE = "file"
 // This process's own calls (the in-process tests) must not find a developer's real credential either.
 process.env.BONEZ_CREDENTIALS_FILE = join(SANDBOX_HOME, "in-process-credentials.json")
 
