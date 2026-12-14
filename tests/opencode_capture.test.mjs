@@ -1,17 +1,20 @@
-import { test } from "node:test"
+import "./lib/isolated-env.mjs"
+import { test, after } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { gunzipSync } from "node:zlib"
 import { startStubGateway } from "./lib/stub-gateway.mjs"
-import { createdPrs } from "../opencode/created-prs.js"
+import { assertNoCredentialHelperCalls } from "./lib/isolated-env.mjs"
+import { createdPrs } from "../opencode/delegation.js"
 
 test("completed OpenCode turns respect capture scope, redact before upload and skip duplicate events", async t => {
   const dir = mkdtempSync(join(tmpdir(), "bonez-oc-"))
   const gateway = await startStubGateway()
   t.after(async () => { await gateway.close(); rmSync(dir, { recursive: true, force: true }) })
   process.env.BONEZ_SESSION_SYNC_DATA = dir
+  process.env.BONEZ_CREDENTIALS_FILE = join(dir, "credentials.json")
   process.env.BONEZ_GATEWAY_URL = gateway.url
   delete process.env.CLAUDE_PLUGIN_OPTION_BONEZ_URL
   const { captureOpenCode } = await import("../bin/bonez-session-sync.mjs")
@@ -79,3 +82,5 @@ test("only an unambiguous creation on a verified nested path reaches the root", 
   assert.deepEqual(await createdPrs(info, turn(rootCall, child(first), child(other)), id => children[id]),
     [{ pr: "acme/app#1", via: [] }, { pr: "acme/app#2", via: [first, second] }])
 })
+
+after(() => assertNoCredentialHelperCalls())

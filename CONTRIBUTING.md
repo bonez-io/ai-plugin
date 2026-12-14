@@ -82,6 +82,8 @@ claude plugin validate plugins/claude-directory --strict --profile directory
 ./tests/test_public_hygiene.sh # the public-repository check
 ./tests/test_windows.sh        # hash vectors, Windows paths, LF checkout, hook commands
 node --test tests/opencode_plugin.test.mjs tests/opencode_package.test.mjs tests/grok_reader.test.mjs
+node --test tests/opencode_delegation.test.mjs tests/opencode_replay.test.mjs tests/capture_health.test.mjs # delegated capture, replay, capture health
+./tests/with-isolated-env.sh <any of the above> # temporary HOME, file-only credential store, fake OS helpers; fails if one is called
 node scripts/check-opencode-package.mjs # @bonez-io/opencode packs only the intended files
 ```
 

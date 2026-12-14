@@ -6,8 +6,10 @@ Claude Desktop), Codex (CLI and app) and Cursor.
 
 - **What is sent:** your messages, the agent's replies, and its tool calls and results.
 - **OpenCode:** only visible messages and replies, plus identifiers for GitHub PRs created with `gh pr create`
-  in a connected repository. The plugin checks nested agents locally and includes their session IDs in order
-  from the main session to the creator. It omits child transcripts, commands, raw tool output and forks.
+  in a connected repository, and a record of the delegated sessions (their IDs, parent, times and outcome). The
+  plugin checks nested agents locally and includes their session IDs in order from the main session to the creator.
+  It omits child transcripts, commands, raw tool output and forks. Details, history replay and how capture problems
+  are reported: [delegated-capture.md](delegated-capture.md).
 - **What is removed first, on your machine:** API keys, tokens, private keys, passwords and
   connection strings.
 - **Who can read it:** people in your Bonez organization.

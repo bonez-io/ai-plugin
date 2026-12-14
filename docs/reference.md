@@ -368,7 +368,7 @@ Any MCP client that speaks OAuth discovery: point it at your server's streamable
 
 `read` / `read+memory` / `read+write` are nested tiers for the MCP tool surface (`/mcp`).
 `sessions` is a separate, disjoint lane for the [session capture](#session-capture) uploader's
-two calls (`/api/import/presign`, `/api/import/{id}/complete`) — it never reaches `/mcp`, and an
+calls (`/api/import/presign`, `/api/import/{id}/complete`, and `POST /api/import/status` for the ids of its own uploads, never the import history) — it never reaches `/mcp`, and an
 MCP-scoped key never reaches the import routes. `plugins` is a third such lane, for [publishing a plugin](#publishing-a-plugin) without a browser. Mint the smallest one that covers what you need:
 
 | Scope | Unlocks |
@@ -507,7 +507,7 @@ repeat the line in its first reply.
 workspace's own Bonez server. Everything goes to that server: the setup page's pairing, the sign-in (the
 server's `/.well-known/oauth-protected-resource` names its authorization server, and its `/auth/config` the
 client), the key it hands out, and the uploads (`/api/import/presign`, the upload address it returns, and
-`/api/import/<id>/complete`). Redaction happens on this machine first, wherever the session goes. The server is,
+`/api/import/<id>/complete`, and `POST /api/import/status` for its own pending upload ids). Redaction happens on this machine first, wherever the session goes. The server is,
 in order: the plugin's `bonez_url` option (Claude Code), `BONEZ_GATEWAY_URL`, `BONEZ_MCP_URL` (minus `/mcp`),
 the server you installed from (the install script tells the plugin, and `connect` remembers it in
 `~/.bonez/session-sync/server.json`, so the Codex and Cursor hooks, which have no server option, use it too),
