@@ -1372,6 +1372,9 @@ async function orgVerdict(dir, credential) {
 
 const orgLabel = (org) => (org ? `${org}'s Bonez` : "the signed-in Bonez organization")
 
+const logOtherOrg = (agent, id, verdict) =>
+  log(`upload: session=${id} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
+
 // -------------------------------------------------------------------------------- upload (background)
 
 function httpHeaders(apiKey, extra) {
@@ -1699,7 +1702,11 @@ async function attachEvidence({ agent, cfg, transcriptPath, conversation }) {
   const account = healthScope()
   if (!account || !openCodeCaptureConfig(cwd)) return true
   const verdict = await orgVerdict(cwd)
-  if (verdict.inOrg === false) return false
+  if (verdict.inOrg === false) {
+    const id = agent === "codex" ? codexTranscriptId(conversation.sessionId) : conversation.sessionId
+    await logOtherOrg(agent, id, verdict)
+    return false
+  }
   if (!verdict.inOrg) return true
   const scope = await orgScope()
   if (!scope.known || !scope.repos.includes(verdict.repo)) return true
@@ -1779,7 +1786,7 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   const verdict = await orgVerdict(conversation.workspacePath)
   if (verdict.inOrg === false) {
     outcome.reason = "other_organization"
-    await log(`upload: session=${dedupKey} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
+    await logOtherOrg(agent, dedupKey, verdict)
     return
   }
 
