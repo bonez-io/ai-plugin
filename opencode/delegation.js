@@ -82,7 +82,15 @@ export async function delegation(root, messages, readChild, cache) {
   async function scan(id, entry, path) {
     result.ambiguous += entry.ambiguous
     for (const key of entry.prs) {
-      if (found.has(key)) continue
+      if (found.has(key)) {
+        // Repeated tool results in one session are one receipt. Two distinct creators are not a tie to break.
+        const prior = found.get(key)
+        if (prior && prior.at(-1) !== path.at(-1)) {
+          found.set(key, null)
+          result.ambiguous++
+        }
+        continue
+      }
       if (found.size >= MAX_PRS) result.truncated = true
       else found.set(key, path)
     }
@@ -129,7 +137,7 @@ export async function delegation(root, messages, readChild, cache) {
   }
   await scan(root.id, identifiers(messages), [])
   return {
-    createdPrs: [...found].map(([pr, via]) => ({ pr, via })),
+    createdPrs: [...found].filter(([, via]) => via !== null).map(([pr, via]) => ({ pr, via })),
     delegatedSessions: [...nodes.values()],
     ...result,
   }

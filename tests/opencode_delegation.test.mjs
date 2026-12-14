@@ -61,13 +61,14 @@ test("a cycle or a repeated child is walked once", async () => {
   assert.equal(out.truncated, false)
 })
 
-test("the same creation is counted once, at the first place it is found", async () => {
+test("a repeated receipt counts once but competing creators stay unresolved", async () => {
   const t = tree({
     [A]: { messages: [turn(create(4), subagent(B))] },
     [B]: { parent: A, messages: [turn(create(4), create(5), create(5))] },
   })
-  assert.deepEqual((await delegation(t.root, t.messages, t.readChild)).createdPrs,
-    [{ pr: "acme/app#4", via: [] }, { pr: "acme/app#5", via: [B] }])
+  const out = await delegation(t.root, t.messages, t.readChild)
+  assert.deepEqual(out.createdPrs, [{ pr: "acme/app#5", via: [B] }])
+  assert.equal(out.ambiguous, 1)
 })
 
 test("reviews, mentions, failures, dry runs and copied URLs are no creation; unconfirmable creations are only counted", async () => {
