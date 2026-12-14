@@ -5,6 +5,26 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { startStubGateway } from "./stub-gateway.mjs"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+import { fileURLToPath } from "node:url"
+
+export async function uploadFixture(t) {
+  const capture = await startCapture({ scope: "repo" })
+  t.after(capture.close)
+  const run = promisify(execFile)
+  const cwd = capture.project
+  await run("git", ["init", "-q"], { cwd })
+  await run("git", ["remote", "add", "origin", "https://github.com/acme/app.git"], { cwd })
+  const cli = fileURLToPath(new URL("../../bin/bonez-session-sync.mjs", import.meta.url))
+  capture.upload = async (agent, payload, extra = {}) => {
+    const file = join(capture.data, "event.json")
+    writeFileSync(file, JSON.stringify({ cwd, ...payload }))
+    await run(process.execPath, [cli, "_upload", agent, agent === "cursor" ? "turn-end" : "session-end", file],
+      { env: { ...process.env, ...extra } })
+  }
+  return capture
+}
 
 // Call it once per test file (the capture code reads its data folder once per process) and `after(fixture.close)`.
 export async function startCapture({ scope = "global", repos = ["acme/app"] } = {}) {

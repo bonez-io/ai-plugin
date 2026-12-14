@@ -437,7 +437,7 @@ export async function collectCodexEvidence({ transcriptPath, sessionId, cwd, cre
 
 // A conversation that is itself delegated or forked. A fork that names its source thread, a thread that names a
 // parent, a spawned or internal source, and the thread sources Codex gives its own helper threads.
-function isChildMeta(meta) {
+export function isChildMeta(meta) {
   if (sourceKind(meta) === "delegated") return true
   if (meta.parent_thread_id !== undefined && meta.parent_thread_id !== null) return true
   if (meta.forked_from_id !== undefined && meta.forked_from_id !== null) return true

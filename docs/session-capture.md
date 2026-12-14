@@ -5,6 +5,10 @@ what you tried, what broke and what you decided. It works in Claude Code (termin
 Claude Desktop), Codex (CLI and app) and Cursor.
 
 - **What is sent:** your messages, the agent's replies, and its tool calls and results.
+- **Delegated work:** for a connected checkout, Claude Code and Codex can include the IDs, parent links,
+  times and outcomes of verified child sessions. A successful `gh pr create` with a matching GitHub URL
+  can also identify the PR and the path to its creator. Cursor records direct child links only: its
+  transcript lacks the command results needed to verify PR creation. Child transcripts stay on your machine.
 - **OpenCode:** only visible messages and replies, plus identifiers for GitHub PRs created with `gh pr create`
   in a connected repository, and a record of the delegated sessions (their IDs, parent, times and outcome). The
   plugin checks nested agents locally and includes their session IDs in order from the main session to the creator.

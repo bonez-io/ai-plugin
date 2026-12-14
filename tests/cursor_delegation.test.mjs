@@ -2,6 +2,7 @@
 // Synthetic transcripts only, in a temporary HOME with a file-only credential store and fake OS credential helpers.
 import { TEST_HOME, assertNoCredentialHelperCalls, removeTestHome } from "./lib/isolated-env.mjs"
 import { test, after } from "node:test"
+import { uploadFixture } from "./lib/capture-fixture.mjs"
 import assert from "node:assert/strict"
 import { closeSync, mkdirSync, mkdtempSync, openSync, symlinkSync, truncateSync, utimesSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
@@ -54,6 +55,24 @@ function workspace(slug = "work-app") {
 
 // creation is injected by the caller; a Cursor transcript holds no result to give it, so it must never be asked.
 const creation = () => assert.fail("creation was called: a result was invented")
+test("the uploader sends the child link but no PR for a command without a result", async t => {
+  const capture = await uploadFixture(t)
+  const ws = workspace(capture.project.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-/, ""))
+  const root = ws.conversation(ROOT, transcript(user("please ship"), say("done"), ended()))
+  const child = ws.child(ROOT, A, transcript(user("child-only message"), say("private", create()), ended()))
+  const upload = (conversation_id, transcript_path, extra) => capture.upload("cursor", {
+    hook_event_name: "stop", conversation_id, transcript_path, workspace_roots: [capture.project],
+  }, extra)
+  await upload(A, child)
+  await upload(A, ws.conversation(A, transcript(user("copied child"), say("private"))), { BONEZ_ORG_SCOPE: "0" })
+  assert.equal(capture.uploads().length, 0)
+  await upload(ROOT, root)
+  const [conversation] = capture.conversations()
+  assert.equal(conversation?.sessionId, ROOT)
+  assert.deepEqual(conversation.delegatedSessions.map(s => [s.id, s.parentId]), [[A, ROOT]])
+  assert.equal(conversation.createdPrs, undefined)
+  assert.doesNotMatch(JSON.stringify(conversation), /child-only message|private title/)
+})
 const collect = (ws, id, extra = {}) => collectCursorEvidence({ transcriptPath: ws.pathOf(id), sessionId: id, cwd: CWD, creation, ...extra })
 const EMPTY = { createdPrs: [], delegatedSessions: [], truncated: false, ambiguous: 0, excluded: 0, unavailable: 0 }
 const link = (target, path) => {

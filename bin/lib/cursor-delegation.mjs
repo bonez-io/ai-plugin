@@ -19,7 +19,7 @@
 // When Cursor writes results, or the plugin saves hook receipts, `creation` is where they go.
 import { constants } from "node:fs"
 import { lstat, open, opendir } from "node:fs/promises"
-import { dirname, isAbsolute, join } from "node:path"
+import { basename, dirname, isAbsolute, join } from "node:path"
 
 // The limits of opencode/delegation.js. Cursor's layout records a single level, so MAX_DEPTH is never reached and
 // MAX_PRS never limits anything while no creation can be verified; they are kept so the callers share one vocabulary.
@@ -140,13 +140,23 @@ async function isSubagentCopy(transcripts, id) {
     for await (const entry of dir) {
       if (++seen > MAX_SIBLINGS) return { found: false, complete: false }
       if (!entry.isDirectory() || entry.name === id || !ROOT_ID.test(entry.name)) continue
-      const copy = await lstat(join(transcripts, entry.name, "subagents", `${id}.jsonl`)).catch(() => undefined)
+      const copy = await lstat(join(transcripts, entry.name, "subagents", `${id}.jsonl`)).catch(error => {
+        if (error.code !== "ENOENT") throw error
+      })
       if (copy?.isFile()) return { found: true, complete: true }
     }
   } finally {
     await dir.close().catch(() => {})
   }
   return { found: false, complete: true }
+}
+
+// Even without repository information a top-level copy must never be sent as a root.
+export async function cursorRootAllowed(path, id) {
+  const dir = dirname(path)
+  if (!UUID.test(id) || basename(dirname(dir)) !== "agent-transcripts" || basename(dir) !== id || basename(path) !== `${id}.jsonl`) return true
+  const copy = await isSubagentCopy(dirname(dir), id).catch(() => ({ complete: false }))
+  return copy.complete && !copy.found
 }
 
 // The delegation of one Cursor conversation: { createdPrs: [{ pr, via }], delegatedSessions: [{ id, parentId, createdAt?,
@@ -183,7 +193,7 @@ export async function collectCursorEvidence({ transcriptPath, sessionId, cwd, cr
 
   const [file, id, folder, slug, projects] = [-1, -2, -3, -4, -5].map(i => segments.at(i))
   if (!isAbsolute(transcriptPath) || segments.slice(1).some(s => s === "" || s === "." || s === "..") ||
-      typeof sessionId !== "string" || !ROOT_ID.test(sessionId) || id !== sessionId || file !== `${sessionId}.jsonl` ||
+      typeof sessionId !== "string" || !UUID.test(sessionId) || id !== sessionId || file !== `${sessionId}.jsonl` ||
       folder !== "agent-transcripts" || projects !== "projects") return refuse()
   if (typeof cwd !== "string" || !cwd) {
     unavailable(WORKSPACE_UNKNOWN)

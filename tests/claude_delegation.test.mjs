@@ -3,6 +3,7 @@
 import "./lib/isolated-env.mjs"
 import { test, after } from "node:test"
 import assert from "node:assert/strict"
+import { uploadFixture } from "./lib/capture-fixture.mjs"
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { TEST_HOME, assertNoCredentialHelperCalls, removeTestHome } from "./lib/isolated-env.mjs"
@@ -96,6 +97,23 @@ function stub(seen = []) {
 }
 const run = (ws, creation = stub(), extra = {}) => collectClaudeEvidence({ transcriptPath: ws.transcriptPath, sessionId: ws.sessionId, cwd: ws.cwd, creation, ...extra })
 const meta = (tool, parentAgentId) => ({ agentType: "general-purpose", description: "private description", toolUseId: tool, ...(parentAgentId && { parentAgentId }), spawnDepth: parentAgentId ? 2 : 1 })
+
+test("the uploader sends only scoped creation evidence and never a child's messages", async t => {
+  const capture = await uploadFixture(t)
+  const cwd = capture.project
+  const ws = workspace({ cwd, root: [raw({ type: "user", message: { role: "user", content: "please ship" } }), spawn("s", A)],
+    agents: { [A]: { meta: meta("s"), steps: [say("child-only message"), gh("one", 42), gh("two", 43, "outside/app")] } } })
+  const upload = transcript_path => capture.upload("claude", { session_id: SESSION, transcript_path, hook_event_name: "SessionEnd" })
+  await upload(join(ws.subagents, `agent-${A}.jsonl`))
+  assert.equal(capture.uploads().length, 0)
+  await upload(ws.transcriptPath)
+  assert.equal(capture.uploads().length, 1)
+  const [conversation] = capture.conversations()
+  assert.deepEqual(conversation.createdPrs, [{ pr: "acme/app#42", via: [A] }])
+  assert.deepEqual(conversation.delegatedSessions.map(s => [s.id, s.parentId]), [[A, SESSION]])
+  assert.doesNotMatch(JSON.stringify(conversation), /child-only message|outside\/app|private tool output/)
+})
+
 const ids = out => out.delegatedSessions.map(s => s.id)
 
 // --------------------------------------------------------------------------------------------------------- tests
@@ -223,7 +241,7 @@ test("only the harness's own links make a child: wrong ids, forks, other folders
   const ws = workspace({
     root: [
       spawn("s1", A), spawn("s2", B), spawn("s3", C), spawn("s4", D), spawn("s5", E), spawn("s6", F), spawn("s7", "../escape"), spawn("s8", "short"),
-      spawn("s9", "gone" + "0".repeat(8)),
+      spawn("s9", "dead" + "0".repeat(8)),
     ],
     agents: {
       [A]: { meta: meta("s1"), steps: [gh("t1", 1)] },

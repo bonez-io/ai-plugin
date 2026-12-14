@@ -21,8 +21,8 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
-const ROOT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
-const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9-]{6,63}$/
+const ROOT_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
+const AGENT_ID = /^[a-f0-9]{7,64}$/i
 const TOOL_ID = /^[A-Za-z0-9_-]{1,128}$/
 const PR_KEY = /^[a-zA-Z0-9-]{1,39}\/[\w.-]{1,100}#[1-9]\d{0,9}$/
 

@@ -2,6 +2,7 @@
 // Synthetic rollouts only, written under a temporary folder. No real Codex, history, sign-in or network.
 // Isolated: temporary HOME, file-only credential store, fake OS credential helpers.
 import "./lib/isolated-env.mjs"
+import { uploadFixture } from "./lib/capture-fixture.mjs"
 import { test, after } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, symlinkSync, truncateSync, writeFileSync } from "node:fs"
@@ -98,6 +99,29 @@ async function collect(rootLines, { rollouts, creation, cwd = WORK, sessionId, t
 }
 
 const reset = () => { files = [] }
+
+test("the uploader keeps the rollout stem, links the child and never uploads its text", async t => {
+  const capture = await uploadFixture(t)
+  const dir = join(capture.root, "sessions")
+  mkdirSync(dir)
+  const save = (id, lines) => {
+    const path = join(dir, `${stem(id)}.jsonl`)
+    writeFileSync(path, lines.join("\n").replaceAll(WORK, capture.project) + "\n")
+    return path
+  }
+  const message = text => line("response_item", { type: "message", role: "user", content: [{ type: "input_text", text }] })
+  const root = save(ROOT, [meta(ROOT), message("please ship"), ...spawn("spawn", A)])
+  const child = save(A, [spawned(A, ROOT), message("child-only message"), ...created("make", 42), completed(5)])
+  const upload = (session_id, transcript_path) => capture.upload("codex", { session_id, transcript_path }, { CODEX_HOME: capture.root })
+  await upload(A, child)
+  assert.equal(capture.uploads().length, 0)
+  await upload(ROOT, root)
+  const [conversation] = capture.conversations()
+  assert.equal(conversation?.sessionId, stem(ROOT))
+  assert.deepEqual(conversation.createdPrs, [{ pr: "acme/app#42", via: [A] }])
+  assert.deepEqual(conversation.delegatedSessions.map(s => [s.id, s.parentId]), [[A, stem(ROOT)]])
+  assert.doesNotMatch(JSON.stringify(conversation), /child-only message|private title/)
+})
 const quiet = { truncated: false, ambiguous: 0, excluded: 0, unavailable: 0 }
 
 // ------------------------------------------------------------------------------------------------ the conversation's own receipts
