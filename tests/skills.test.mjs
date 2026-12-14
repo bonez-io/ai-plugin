@@ -1,4 +1,4 @@
-// The skills and commands: the five skills and four commands, written for the 31 public tools.
+// The skills and commands: the five skills and four commands, written for the 32 public tools.
 //
 // Each skill description leads with when to use it and stays short and YAML-safe. Nothing names a removed tool,
 // and the wording is safe to ship in a directory build: no instruction to prefer Bonez, no mention of hooks, no
@@ -18,7 +18,7 @@ const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
 const PUBLIC_TOOLS = [
   "search_system_model", "get_system_model_record", "query_system_model", "get_system_model_schema",
   "recall_memories", "save_memory", "close_memory",
-  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "save_loop_gap", "create_loop", "update_loop", "run_loop", "cancel_loop_run", "retire_loop",
+  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "save_loop_gap", "create_loop", "update_loop", "run_loop", "run_loop_trial", "cancel_loop_run", "retire_loop",
   "list_agents", "get_agent", "create_agent", "update_agent",
   "list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session",
   "list_skills", "get_skill", "save_skill",
