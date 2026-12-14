@@ -63,6 +63,24 @@ const sample = (server, extra = {}) => ({
 })
 
 describe("the store", () => {
+  test("test workers cannot read, overwrite or delete OS credentials, even with keychain forced", { skip: process.platform === "win32" }, () => {
+    const home = freshDir("cred-no-os-store")
+    const marker = join(home, "called")
+    for (const name of ["security", "secret-tool"]) {
+      writeFileSync(join(home, name), `#!/bin/sh\necho called > "${marker}"\nexit 1\n`, { mode: 0o755 })
+    }
+    const out = node("", `
+      c.readCredential()
+      const where = c.writeCredential(${JSON.stringify(sample("https://gateway.bonez.io"))})
+      c.clearCredential()
+      console.log(where)`, {
+      HOME: home, PATH: home, BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "keychain",
+      NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT || "child-v8",
+    })
+    assert.equal(out.trim(), "file")
+    assert.equal(existsSync(marker), false)
+  })
+
   test("is a file, mode 600, that a read returns whole; the explicit file or data folder never reaches the keychain", () => {
     const dir = freshDir("cred-store")
     const file = join(dir, "sub", "credentials.json")
@@ -91,8 +109,9 @@ describe("the store", () => {
     mkdirSync(bin)
     const vault = join(home, "vault")
     // A stand-in for secret-tool: `store` keeps stdin, `lookup` prints it, `clear` forgets it.
-    writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\ncase "$1" in\n  store) cat > "${vault}" ;;\n  lookup) [ -f "${vault}" ] && cat "${vault}" || exit 1 ;;\n  clear) rm -f "${vault}" ;;\nesac\n`, { mode: 0o755 })
-    const env = { HOME: home, PATH: `${bin}:${process.env.PATH}`, DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", BONEZ_CREDENTIALS_FILE: "", BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "" }
+    writeFileSync(join(bin, "secret-tool"), `#!/bin/sh\ncase "$1" in\n  store) /bin/cat > "${vault}" ;;\n  lookup) [ -f "${vault}" ] && /bin/cat "${vault}" || exit 1 ;;\n  clear) /bin/rm -f "${vault}" ;;\nesac\n`, { mode: 0o755 })
+    // Only the fake executable is reachable in this subprocess.
+    const env = { HOME: home, PATH: bin, NODE_TEST_CONTEXT: "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/nonexistent", BONEZ_CREDENTIALS_FILE: "", BONEZ_SESSION_SYNC_DATA: "", BONEZ_CREDENTIAL_STORE: "" }
     const out = JSON.parse(node("", `
       const where = c.writeCredential(${JSON.stringify(sample("https://gateway.bonez.io"))})
       const read = c.readCredential()
@@ -194,6 +213,18 @@ describe("refresh", () => {
     assert.equal(as.calls.token.at(-1).refresh_token, "rt-1")
   })
 
+  test("workers agree on a sign-in across rotation but not a different grant", () => {
+    const file = join(freshDir("sign-in-generation"), "credentials.json")
+    const initial = expiring()
+    const id = (value) => node(file, `console.log(c.signInId(${JSON.stringify(value)}))`).trim()
+    const first = id(initial)
+    assert.match(first, /^[a-f0-9]{64}$/)
+    assert.equal(id(initial), first)
+    assert.equal(id({ ...initial, sign_in_id: first, token: key("next"), refresh_token: key("rotated") }), first)
+    assert.notEqual(id({ ...initial, org: "another" }), first)
+    assert.notEqual(id({ ...initial, refresh_token: key("other") }), first)
+  })
+
   test("a token that is good for a while, and a key (no expiry), cost no request", async () => {
     const file = join(freshDir("cred-nofetch"), "credentials.json")
     const before = as.calls.token.length
@@ -219,9 +250,53 @@ describe("refresh", () => {
         c.writeCredential(${JSON.stringify(sample(refused.url, { token: "at-stale", refresh_token: "rt-1", expires_at: new Date(Date.now() - 1000).toISOString() }))})
         console.log(String(await c.freshCredential()), String(await c.credentialFor("bonez:read")))`)
       assert.equal(out.trim(), "undefined undefined")
+      assert.equal(refused.calls.token.length, 1)
     } finally {
       await refused.close()
     }
+  })
+
+  test("a refresh cannot overwrite logout or a new sign-in, or undo an opt-out", async () => {
+    const file = join(freshDir("cred-in-flight"), "credentials.json")
+    for (const change of ["logout", "login", "disable"]) {
+      const out = await nodeAsync(file, `
+        c.writeCredential(${JSON.stringify(expiring())})
+        const send = globalThis.fetch
+        globalThis.fetch = async (...args) => {
+          const response = await send(...args)
+          if (args[1]?.method === "POST") {
+            if ("${change}" === "logout") c.clearCredential()
+            if ("${change}" === "login") c.writeCredential(${JSON.stringify(sample(as.url))})
+            if ("${change}" === "disable") c.setSessionSaving(false)
+          }
+          return response
+        }
+        const result = await c.freshCredential()
+        console.log(JSON.stringify([result?.session_saving, c.readCredential()?.token, c.readCredential()?.session_saving]))`)
+      const [saving, token, stored] = JSON.parse(out)
+      if (change === "logout") assert.deepEqual([saving, token, stored], [null, null, null])
+      if (change === "login") assert.deepEqual([saving, token, stored], [null, key("one"), true])
+      if (change === "disable") {
+        assert.match(token, /^at-refreshed/)
+        assert.equal(saving, false)
+        assert.equal(stored, false)
+      }
+    }
+  })
+
+  test("temporary errors remain retryable and a narrower grant is checked before use", async () => {
+    const file = join(freshDir("cred-retry"), "credentials.json")
+    const out = await nodeAsync(file, `
+      c.writeCredential(${JSON.stringify(expiring())})
+      const send = globalThis.fetch
+      let attempts = 0
+      globalThis.fetch = (...args) => {
+        if (args[1]?.method !== "POST") return send(...args)
+        if (!attempts++) return new Response("", { status: 503 })
+        return Response.json({ access_token: "new-access", scope: "bonez:memory" })
+      }
+      console.log(JSON.stringify([await c.credentialFor("bonez:read"), await c.credentialFor("bonez:read"), attempts, c.readCredential().scopes]))`)
+    assert.deepEqual(JSON.parse(out), [null, null, 2, ["bonez:memory"]])
   })
 
   test("several hooks starting together refresh once: no refresh token is presented twice", async () => {

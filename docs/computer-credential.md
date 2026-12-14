@@ -47,6 +47,14 @@ Settings → Bonez Plugin, or remove it here with `node bin/bonez-session-sync.m
 page issues: `bonez:read bonez:memory bonez:sessions offline_access`. What the sign-in service grants is what the
 credential holds: if it leaves a scope out, `login` says which, and `status` shows recall as off.
 
+Older installs kept a sign-in in `session-sync/config.json`. The plugin moves it to the computer credential only
+when there is no computer sign-in. If both exist, the computer sign-in wins. The plugin removes the old secrets
+from the settings file and keeps the repository list. It never retries with the old account.
+
+If the sign-in service refuses a refresh, the plugin stops refreshing that sign-in. Run
+`node bin/bonez-session-sync.mjs status` to check, then `node bin/bonez-session-sync.mjs login` to reconnect.
+Without scope flags, reconnecting keeps your repository selection and leaves disabled saving off.
+
 ## What the hooks send
 
 A hook sends your organization's Bonez server (never anywhere else) the repository's name at the start of a session,

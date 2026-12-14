@@ -246,7 +246,7 @@ test("backfill reads `opencode session list` and `session export`, never the dat
   assert.deepEqual(calls[0], ["session", "list", "--format", "json", "--max-count", "100"])
   assert.deepEqual(exported(), ["ses_bf_recent", "ses_bf_silent"], "the old and the still-running sessions are not exported")
   assert.deepEqual(first, { saved: 1, considered: 2 })
-  assert.deepEqual(Object.keys(await store.get("backfill")), ["ses_bf_recent"])
+  assert.deepEqual(Object.keys(await store.get("backfill-pr-v1")), ["ses_bf_recent"])
   assert.equal(gateway.calls.presign.at(-1).headers.authorization, "Bearer computer-token")
   calls.length = 0
   const again = await backfillOpenCode({ directory: repo, store, exec, now })
@@ -315,6 +315,26 @@ test("setup wires the server entry, skills, commands, hooks and event capture; t
   assert.equal((await hint("ses_b")).length, 1)
   await cleanup()
   dropCredential()
+})
+
+test("a refused capture credential pauses reads and explains recovery even when MCP works", async () => {
+  writeCredential({ reconnect_required: true })
+  const { ctx, hooks } = pluginContext({ status: "connected" })
+  try {
+    const { captureOpenCode } = await import("../bin/bonez-session-sync.mjs")
+    const { registerOnboarding } = await import("../opencode/onboarding.js")
+    let paused = false
+    await registerOnboarding(ctx, () => paused)
+    await captureOpenCode({ id: "ses_refused", location: { directory: repo } },
+      () => assert.fail("capture is paused"), undefined, () => { paused = true })
+    const system = []
+    for (let i = 0; i < 2; i++) {
+      for (const fn of hooks["session.context"]) await fn({ sessionID: "ses_refused", system })
+    }
+    assert.equal(system.filter(p => p.text.includes("/bonez-setup login")).length, 1)
+  } finally {
+    dropCredential()
+  }
 })
 
 test("no sign-in hint once the server is connected", async () => {

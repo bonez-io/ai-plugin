@@ -67,7 +67,7 @@ import {
 import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
-import { SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
+import { RECONNECT, signInId, credentialFile, withCredentialStore, SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
 import { exportGrokSession, findGrokSession, grokIdFromPath, grokPayload, grokSessionCwd, grokSessionFiles, parseGrokSession } from "./lib/grok.mjs"
 
 const SELF_PATH = fileURLToPath(import.meta.url)
@@ -299,28 +299,28 @@ function readJsonSafe(path, fallback) {
 function configFromCredential(file, cred) {
   const { apiKey: _key, oauth: _oauth, ...settings } = file ?? {}
   const auth = cred.refresh_token || cred.expires_at
-    ? { oauth: { accessToken: cred.token, refreshToken: cred.refresh_token, ...(cred.expires_at && { expiresAt: Date.parse(cred.expires_at) }),
+    ? { oauth: { signIn: signInId(cred), accessToken: cred.token, refreshToken: cred.refresh_token, ...(cred.expires_at && { expiresAt: Date.parse(cred.expires_at) }),
+      ...(cred.reconnect_required && { reconnectRequired: true }),
       gateway: cred.server, ...(cred.client_id && { clientId: cred.client_id }), ...(cred.issuer && { issuer: cred.issuer }) } }
     : { apiKey: cred.token }
   // On only when the person said yes (the file, if it speaks) and the server issued the sessions scope with the sign-in.
   return { scope: "global", repos: [], ...settings, ...auth, gateway: cred.server, enabled: settings.enabled !== false && savingOn(cred) }
 }
 
-// `extra`: what the caller knows about the sign-in itself (scopes and org from the connect page); the rest of an
-// existing credential (its org, scopes, telemetry choice) is kept.
+// A new sign-in inherits the telemetry preference, never another account’s identity or grants.
 function credentialFromConfig(cfg, previous, extra = {}) {
   const oauth = cfg.apiKey ? undefined : cfg.oauth
   // The server the key or sign-in was issued by (a key from before it was recorded can only be Bonez's own).
   const server = credentialServer(cfg) ?? (BONEZ_OPERATED_HOSTS.has(new URL(gatewayBaseUrl()).hostname) ? gatewayBaseUrl() : "https://gateway.bonez.io")
   return {
-    ...previous,
+    ...(previous?.telemetry === false && { telemetry: false }),
     server: new URL(server).origin,
-    org: extra.org ?? previous?.org ?? "",
+    org: extra.org ?? "",
     token: cfg.apiKey ?? oauth?.accessToken ?? "",
     refresh_token: oauth?.refreshToken ?? null,
     expires_at: oauth?.expiresAt ? new Date(oauth.expiresAt).toISOString() : null,
     // `install` and `login` bring a sessions-only sign-in: upload, nothing to recall with.
-    scopes: extra.scopes ?? previous?.scopes ?? [SCOPE_SESSIONS],
+    scopes: extra.scopes ?? normalizeScopes(oauth?.scopes ?? [SCOPE_SESSIONS]),
     session_saving: Boolean(cfg.enabled),
     ...(oauth?.clientId && { client_id: oauth.clientId }),
     ...(oauth?.issuer && { issuer: oauth.issuer }),
@@ -329,20 +329,22 @@ function credentialFromConfig(cfg, previous, extra = {}) {
 
 function loadConfig() {
   const file = readJsonSafe(configPath(), null)
-  let cred = readCredential()
-  if (!cred && hasCredential(file)) {
-    // Best effort: when it cannot be written, config.json keeps working as before.
-    try {
-      cred = credentialFromConfig(file, undefined)
-      writeCredential(cred)
-      cred = readCredential()
-      const { apiKey: _key, oauth: _oauth, ...settings } = file
-      if (cred) writeJsonAtomic(configPath(), settings, 0o600)
-    } catch {
-      return file
-    }
+  if (!hasCredential(file)) {
+    const cred = readCredential()
+    return cred ? configFromCredential(file, cred) : file
   }
-  return cred ? configFromCredential(file, cred) : file
+  // Old installs may have both files. The computer sign-in wins even when revoked or opted out.
+  // Retire the legacy secret before returning: it must never become a second refresh lane.
+  return withCredentialStore((current) => {
+    const latest = readJsonSafe(configPath(), null)
+    if (!hasCredential(latest)) return current ? configFromCredential(latest, current) : latest
+    if (!current && existsSync(credentialFile())) throw new Error("Cannot read the computer sign-in; reconnect before saving sessions")
+    const cred = current ?? credentialFromConfig(latest, undefined)
+    if (!current) writeCredential(cred)
+    const { apiKey: _key, oauth: _oauth, ...settings } = latest
+    writeJsonAtomic(configPath(), settings, 0o600)
+    return configFromCredential(settings, cred)
+  })
 }
 // Write-then-rename: `status` or a hook's own read can run concurrently with an in-flight
 // background upload's write, and a plain writeFileSync can be read mid-write (a torn read) by
@@ -356,21 +358,21 @@ function writeJsonAtomic(path, value, mode) {
 }
 
 function saveConfig(cfg, extra) {
-  const previous = readCredential()
-  if (!hasCredential(cfg)) {
-    // Logging out, or never signed in: no credential stays behind a config that has none.
-    if (previous) clearCredential()
-    writeJsonAtomic(configPath(), cfg, 0o600)
-    return
-  }
-  try {
-    writeCredential(credentialFromConfig(cfg, previous, extra))
-  } catch {
-    writeJsonAtomic(configPath(), cfg, 0o600) // the credential cannot be written here: the config keeps it
-    return
-  }
-  const { apiKey: _key, oauth: _oauth, ...settings } = cfg
-  writeJsonAtomic(configPath(), settings, 0o600)
+  withCredentialStore((previous) => {
+    const { apiKey: _key, oauth: _oauth, ...settings } = cfg
+    if (!hasCredential(cfg)) {
+      writeJsonAtomic(configPath(), settings, 0o600)
+      clearCredential()
+      return
+    }
+    if (extra) writeCredential(credentialFromConfig(cfg, previous, extra))
+    else {
+      // A settings edit must not put back an already rotated token or reset a refusal.
+      if (!previous) throw new Error("No computer sign-in; run `login` again")
+      writeCredential({ ...previous, session_saving: Boolean(cfg.enabled) })
+    }
+    writeJsonAtomic(configPath(), settings, 0o600)
+  })
 }
 
 // Two credential lanes now (see the credential section below), so "installed" can no longer
@@ -435,17 +437,6 @@ function withStateLock(fn, timeoutMs = STATE_LOCK_TIMEOUT_MS) {
   const held = takeStateLock(lock, timeoutMs)
   try {
     return fn()
-  } finally {
-    releaseStateLock(lock, held)
-  }
-}
-
-// The same lock around async work (the token refresh, which waits on the network).
-async function withStateLockAsync(fn, timeoutMs = STATE_LOCK_TIMEOUT_MS) {
-  const lock = `${statePath()}.lock`
-  const held = takeStateLock(lock, timeoutMs)
-  try {
-    return await fn()
   } finally {
     releaseStateLock(lock, held)
   }
@@ -673,6 +664,10 @@ async function cmdHook(agent, event) {
     return
   }
 
+  if (needsReconnect()) {
+    if (claudeStart) notifyOnce("reconnect", RECONNECT)
+    return
+  }
   const raw = readStdinSync()
   if (!raw || !raw.trim()) return
   if (event === "session-start" && announceEnabled(agent)) {
@@ -1085,9 +1080,6 @@ function allBackfillTargets(agents, state, since = 0, { quietMs } = {}) {
 const OAUTH_CLIENT_ID = process.env.BONEZ_OAUTH_CLIENT_ID ?? OAUTH_CLIENT_ID_BUILTIN
 // The computer credential's scopes (recall and upload), so a sign-in by device flow recalls like one from the setup page.
 const OAUTH_SCOPES = "bonez:read bonez:memory bonez:sessions offline_access"
-// Refresh this far before the token actually expires, so an upload that starts just under the
-// wire doesn't 401 midway through presign → PUT → complete.
-const TOKEN_SKEW_MS = 120_000
 // RFC 8628 §3.5 sets 5s as the default polling interval, and an AS that omits `interval`
 // means exactly that — so this is the floor a real login honours. Overridable only so the test
 // suite can drive the pending/slow_down branches without spending 5s a poll to do it; same
@@ -1229,28 +1221,6 @@ function tokensFrom(payload) {
   }
 }
 
-// `clientId`: the one the sign-in used. A credential from before it was stored was always
-// signed in as OAUTH_CLIENT_ID.
-async function refreshAccessToken(gatewayUrl, refreshToken, clientId = OAUTH_CLIENT_ID) {
-  const as = await discoverAuthServer(gatewayUrl)
-  const res = await fetchJson(as.tokenEndpoint, {
-    method: "POST",
-    headers: FORM_HEADERS,
-    body: formBody({
-      grant_type: "refresh_token",
-      refresh_token: refreshToken,
-      client_id: clientId,
-    }),
-  })
-  if (!res.ok || !res.json.access_token) {
-    throw new Error(`refresh failed: ${res.json.error_description ?? res.json.error ?? `HTTP ${res.status}`}`)
-  }
-  // Auth0 rotates refresh tokens when rotation is on and omits the field when it isn't —
-  // `?? refreshToken` keeps the existing one in the second case rather than storing null and
-  // locking the user out of every future refresh.
-  return { ...tokensFrom(res.json), refreshToken: res.json.refresh_token ?? refreshToken }
-}
-
 // The one place the upload path asks "what do I authenticate with". Returns a bearer string,
 // or throws with a message worth putting in the log. A bnz_ key wins when both are present:
 // it is the explicit, headless-lane choice, and it needs no network round trip to use.
@@ -1260,40 +1230,17 @@ async function resolveBearer(cfg, gatewayUrl) {
   if (!oauth?.refreshToken && !oauth?.accessToken) {
     throw new Error("no credential installed — run `login`, or `install <bnz_...key>`")
   }
-  // The computer credential refreshes in lib/credential.mjs, under its own lock, so the hooks that recall with the
-  // same sign-in and this uploader never present one refresh token twice.
+  // Never reload another account into a worker that has already checked this session's scope.
   const held = readCredential()
-  if (held && (held.token === oauth.accessToken || (oauth.refreshToken && held.refresh_token === oauth.refreshToken))) {
-    const fresh = await freshCredential(held, { throwing: true })
-    cfg.oauth = { ...cfg.oauth, accessToken: fresh.token, refreshToken: fresh.refresh_token, ...(fresh.expires_at && { expiresAt: Date.parse(fresh.expires_at) }) }
-    return fresh.token
+  const same = held && (oauth.signIn ? oauth.signIn === signInId(held)
+    : held.token === oauth.accessToken && held.refresh_token === oauth.refreshToken && held.client_id === oauth.clientId)
+  if (!same || held.server !== new URL(gatewayUrl).origin) {
+    throw new Error("Bonez sign-in changed; run `login` again if needed")
   }
-  if (oauth.accessToken && oauth.expiresAt && Date.now() < oauth.expiresAt - TOKEN_SKEW_MS) {
-    return oauth.accessToken
-  }
-  if (!oauth.refreshToken) {
-    throw new Error("the stored access token expired and there is no refresh token — run `login` again")
-  }
-  // One refresh at a time across processes (several sessions starting together each spawn a
-  // worker), under the lock the upload record already uses. Inside it, re-read the stored
-  // settings: another worker may have refreshed already, and a rotating sign-in service treats a
-  // refresh token presented twice as stolen.
-  const fresh = await withStateLockAsync(async () => {
-    // Re-read before writing: a concurrent `disable` or `--repo` edit must not be clobbered by
-    // an upload that happened to refresh its token at the same moment. Only `oauth` is ours.
-    const current = loadConfig() ?? cfg
-    const stored = current.oauth ?? oauth
-    if (stored.accessToken && stored.expiresAt && Date.now() < stored.expiresAt - TOKEN_SKEW_MS) return stored
-    if (!stored.refreshToken) throw new Error("the stored access token expired and there is no refresh token — run `login` again")
-    const next = { ...(await refreshAccessToken(gatewayUrl, stored.refreshToken, stored.clientId)), issuer: stored.issuer ?? oauth.issuer,
-      ...(stored.clientId && { clientId: stored.clientId }), ...(stored.gateway && { gateway: stored.gateway }) }
-    saveConfig({ ...current, oauth: next })
-    return next
-  }, 15_000)
-  // The rest of this process's run uses it too: a catch-up of several transcripts passes the
-  // same settings to every upload, and must not refresh again with the old refresh token.
-  cfg.oauth = fresh
-  return fresh.accessToken
+  const fresh = await freshCredential(held, { throwing: true })
+  if (cfg.enabled && !savingOn(fresh)) throw new Error("Session saving is off or the sign-in lacks bonez:sessions")
+  cfg.oauth = configFromCredential({}, fresh).oauth
+  return fresh.token
 }
 
 // ----------------------------------------------------------- the signed-in organization's repositories
@@ -1320,15 +1267,14 @@ const ORG_SCOPE_RETRY_MS = 5 * 60_000
 const ORG_SCOPE_TIMEOUT_MS = 2_500 * Math.max(1, Number(process.env.BONEZ_HOOK_DEADLINE_SCALE) || 1)
 const orgScopePath = () => join(dataDir(), "org-scope.json")
 
-// Which credential a cached list belongs to, without storing the credential: signing in again (or as
-// someone else) writes a new `installedAt`, so the old list is never read for the new sign-in.
+// Scope caches belong to the sign-in, not the capture settings (which survive a reconnect).
 function credentialFingerprint(gatewayUrl, id) {
   // The id can hold a key or token, so it goes through a key-derivation function (a fixed salt: the answer must be the
   // same in every process that reads the cache).
   return scryptSync(JSON.stringify([gatewayUrl, id]), "bonez-org-scope", 16, { N: 4096 }).toString("hex")
 }
 const captureCredentialId = (cfg) =>
-  cfg.apiKey ? ["key", cfg.apiKey] : ["oauth", cfg.installedAt ?? null, cfg.oauth?.issuer ?? null, cfg.oauth?.clientId ?? null]
+  cfg.apiKey ? ["key", cfg.apiKey] : ["oauth", cfg.oauth?.signIn]
 
 async function fetchOrgScope(gatewayUrl, bearer) {
   const res = await fetch(`${gatewayUrl}/api/me/repositories`, {
@@ -1504,7 +1450,9 @@ function buildBundle({ agent, scope, repos, conversation, scrubReport }) {
 }
 
 function contentHashOf(conversation) {
-  return createHash("sha256").update(JSON.stringify(conversation.messages)).digest("hex")
+  const hash = createHash("sha256").update(JSON.stringify(conversation.messages))
+  if (conversation.createdPrs) hash.update(JSON.stringify(conversation.createdPrs))
+  return hash.digest("hex")
 }
 
 // The debounce + no-op-if-unchanged guard (SPEC §3.2 step 2). Returns a skip reason string, or
@@ -1831,17 +1779,22 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
 export const openCodeUploadedAt = (id) => loadState()[id]?.lastUploadedAt
 
 // The capture settings an OpenCode session in `cwd` would upload under, or undefined when it would not be saved.
-export function openCodeCaptureConfig(cwd) {
+export function openCodeCaptureConfig(cwd, onReconnect) {
   // loadConfig() folds the computer credential in: saving is on only with session_saving and the sessions scope,
   // and the token is refreshed by resolveBearer when an upload needs it.
   const cfg = loadConfig()
-  return !disabledByEnv() && cfg?.enabled && hasCredential(cfg) && typeof cwd === "string" && isAbsolute(cwd) &&
-    inCaptureScope(cfg, cwd) && captureGatewayAllowed(gatewayBaseUrl()) && !signInMismatch(cfg, gatewayBaseUrl()) && cfg || undefined
+  if (disabledByEnv() || !cfg?.enabled || !hasCredential(cfg) || typeof cwd !== "string" || !isAbsolute(cwd) ||
+      !inCaptureScope(cfg, cwd) || !captureGatewayAllowed(gatewayBaseUrl()) || signInMismatch(cfg, gatewayBaseUrl())) return
+  if (cfg.oauth?.reconnectRequired || (cfg.oauth?.expiresAt <= Date.now() && !cfg.oauth?.refreshToken)) {
+    onReconnect?.()
+    return
+  }
+  return cfg
 }
 
-export async function captureOpenCode(session, readMessages) {
+export async function captureOpenCode(session, readMessages, readPrs, onReconnect) {
   const cwd = session.location?.directory
-  const allowed = () => openCodeCaptureConfig(cwd)
+  const allowed = () => openCodeCaptureConfig(cwd, onReconnect)
   if (!cwd || session.parentID || session.fork || !session.id || !allowed()) return
   const records = await readMessages()
   const cfg = allowed()
@@ -1859,8 +1812,18 @@ export async function captureOpenCode(session, readMessages) {
       ...(m.id && { sourceId: m.id }), ...(m.time?.created && { ts: m.time.created }) })
   }
   if (!messages.some(m => m.role === "user")) return
+  let createdPrs = []
+  if (readPrs) {
+    const scope = await orgScope()
+    if (scope.known) {
+      const owned = new Set(scope.repos)
+      createdPrs = (await readPrs(records)).filter(({ pr }) => owned.has(normalizeRepoId(`github.com/${pr.split("#")[0]}`)))
+    }
+    if (!allowed()) return
+  }
   const { scope, repos } = captureScope(cfg)
   return uploadConversation({ agent: "opencode", cfg, scope, repos, scrubber, conversation: {
+    ...(createdPrs.length && { createdPrs }),
     agent: "opencode", sessionId: session.id, workspacePath: cwd, repo: repoFor(cwd, repos),
     title: messages.find(m => m.role === "user").text.slice(0, 120), messages,
     createdAt: messages[0].ts, updatedAt: messages.at(-1).ts,
@@ -2534,6 +2497,7 @@ async function cmdOn() {
   if (refuseForeignGateway("on")) return
   const cfg = loadConfig()
   if (cfg?.enabled && hasCredential(cfg)) {
+    if (needsReconnect()) return console.log(RECONNECT)
     console.log("bonez session capture: already on. `status` shows the last upload.")
     return
   }
@@ -3418,7 +3382,13 @@ function parseInstallArgs(rest) {
 
 // What `status` says about the credential. Never the token, and never the key beyond its
 // display prefix — this output routinely ends up pasted into an issue.
+function needsReconnect() {
+  const cred = readCredential()
+  return cred?.reconnect_required || (cred?.expires_at && !cred.refresh_token && Date.parse(cred.expires_at) <= Date.now())
+}
+
 function describeCredential(cfg) {
+  if (needsReconnect()) return `Sign-in refused or expired. Reconnect with \`node "${SELF_PATH}" login\` to keep your capture settings.`
   if (cfg.apiKey) return "API key configured"
   const oauth = cfg.oauth
   if (!oauth) return "(none — run `login`)"
@@ -3505,20 +3475,20 @@ async function cmdLogin(rest) {
     process.exitCode = 1
     return
   }
-  // Preserve an existing install's fields (enabled/installedAt) so `login` can also be used to
-  // re-authorize an install that already exists, without resetting it.
+  // A bare login reconnects in place. Only explicit scope flags replace the repository choice.
   const current = loadConfig() ?? {}
+  const reconnect = hasCredential(current) && !global && !explicitRepos.length
   const cfg = {
     ...current,
-    enabled: true,
-    scope,
-    repos,
+    enabled: reconnect ? current.enabled : true,
+    scope: reconnect ? current.scope : scope,
+    repos: reconnect ? current.repos : repos,
     oauth: { ...tokens, gateway: gatewayBaseUrl() },
     installedAt: current.installedAt ?? new Date().toISOString(),
   }
   delete cfg.apiKey
   saveConfig(cfg, { scopes: tokens.scopes })
-  console.log(consentText(cfg))
+  console.log(cfg.enabled && tokens.scopes.includes(SCOPE_SESSIONS) ? consentText(cfg) : "Signed in. Session saving remains off.")
   // Asked for recall and upload; the sign-in service grants what the Bonez API defines for this client and person.
   const missing = ["bonez:read", "bonez:memory", "bonez:sessions"].filter((scope) => !tokens.scopes.includes(scope))
   if (missing.length) console.log(`Note: the sign-in service did not grant ${missing.join(", ")}, so ${missing.includes("bonez:sessions") ? "sessions cannot upload" : "recall stays off"} with this sign-in.`)
@@ -3688,6 +3658,8 @@ async function cmdStatus() {
     console.log("  (headless, no browser: install <bnz_...key> with the same options)")
     return
   }
+  // A repository lookup may be the first operation to encounter a revoked refresh token.
+  const org = await orgScope()
   const state = loadState()
   const attempt = readJsonSafe(healthPath(), {}).attempts?.at(-1)
   const lastOk = lastSuccessAt()
@@ -3704,7 +3676,6 @@ async function cmdStatus() {
     else lines.push("              (none — nothing will upload until you add one)")
   }
   // Which repositories the signed-in organization has, and whether this folder is one of them.
-  const org = await orgScope()
   const here = await orgVerdict(process.cwd())
   lines.push(
     `  organization: ${org.known ? `${org.org ?? "(no name)"}, ${org.repos.length} repositor${org.repos.length === 1 ? "y" : "ies"}` : "its repositories could not be read: no folder is held back"}`,
