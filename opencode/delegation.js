@@ -2,36 +2,15 @@
 // repository-qualified PR keys with the path of delegated session IDs that created them, and one record per verified
 // delegated session (its ID, its immediate parent's ID, ISO timestamps and a three-word outcome). No title, prompt,
 // command, tool output, directory or child transcript is ever returned.
+import { creation } from "../bin/lib/creation-receipt.mjs"
+
 const SESSION = /^ses_[A-Za-z0-9]{20,40}$/
-const URL_LINE = /^https:\/\/github\.com\/([a-zA-Z0-9-]{1,39}\/[\w.-]{1,100})\/pull\/([1-9]\d{0,9})\r?$/gm
-const CREATE = /\bgh\s+pr\s+create\b/
 
 export const MAX_CHILDREN = 128
 export const MAX_DEPTH = 8
 export const MAX_PRS = 128
 // Sessions read in one walk, answers to a bad parent claim included: bounds the work however the tree is shaped.
 const MAX_READS = 2 * MAX_CHILDREN
-
-// Only a completed, explicit-repository `gh pr create` whose output holds exactly one matching pull request URL is a
-// creation: { key }. A creation that cannot be told apart from something else (no explicit repository, shell
-// operators, truncated or mismatching output) is { ambiguous }, counted and never reported. A command that failed, a
-// dry run, a view or a pasted URL is not a creation at all.
-function creation(state) {
-  if (state.metadata?.exit !== 0) return
-  const command = state.input?.command
-  if (typeof command !== "string" || !CREATE.test(command) || /--dry-run/.test(command)) return
-  const ambiguous = { ambiguous: true }
-  if (state.metadata.truncated || !Array.isArray(state.content)) return ambiguous
-  const match = command.match(/(?:^|&&|;|\n)\s*gh\s+pr\s+create\s+([^\n]*)$/)
-  if (!match || /[;`]|&&|\$\(/.test(match[1]) ||
-      (match[1].includes("|") && !/^[^|]*\|\s*tail\s+-(?:n\s+)?[1-9]\d*\s*$/.test(match[1]))) return ambiguous
-  const repo = match[1].match(/(?:^|\s)(?:--repo|-R)[ =]([\w.-]+\/[\w.-]+)(?:\s|$)/)?.[1]
-  if (!repo) return ambiguous
-  const output = state.content.filter(p => p.type === "text").map(p => p.text).join("\n")
-  const hits = [...output.matchAll(URL_LINE)]
-  if (hits.length !== 1 || hits[0][1].toLowerCase() !== repo.toLowerCase()) return ambiguous
-  return { key: `${hits[0][1]}#${hits[0][2]}` }
-}
 
 // What the parent's tool call says, and what the harness itself recorded for the child session (`info.outcome`).
 const OUTCOMES = { completed: "completed", error: "failed" }
@@ -48,7 +27,9 @@ function identifiers(records) {
     for (const p of m.content) {
       if (p.type !== "tool") continue
       if (p.name === "shell" && p.state?.status === "completed") {
-        const found = creation(p.state)
+        const { metadata, input, content } = p.state
+        const output = Array.isArray(content) ? content.filter(p => p.type === "text").map(p => p.text).join("\n") : undefined
+        const found = creation({ command: input?.command, output, exit: metadata?.exit, truncated: metadata?.truncated })
         if (found?.key && prs.length < MAX_PRS) prs.push(found.key)
         else if (found?.ambiguous) ambiguous++
       }

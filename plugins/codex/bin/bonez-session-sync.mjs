@@ -65,6 +65,10 @@ import {
   walkFiles,
 } from "./vendor/agent-import.bundle.mjs"
 import { gatewayClientId, SHIPPED_CLIENT_ID } from "./lib/client-id.mjs"
+import { creation } from "./lib/creation-receipt.mjs"
+import { collectClaudeEvidence } from "./lib/claude-delegation.mjs"
+import { collectCodexEvidence, isChildMeta } from "./lib/codex-delegation.mjs"
+import { collectCursorEvidence, cursorRootAllowed } from "./lib/cursor-delegation.mjs"
 import { git, normalizeRepoId, originRepo, remoteIds } from "./lib/git.mjs"
 import { applyPatchFiles } from "./lib/apply-patch.mjs"
 import { RECONNECT, signInId, credentialFile, withCredentialStore, SCOPE_READ, SCOPE_SESSIONS, clearCredential, freshCredential, hasScope, normalizeScopes, readCredential, savingOn, writeCredential } from "./lib/credential.mjs"
@@ -833,7 +837,19 @@ function parseCodexRollout(path, scrubber, repos, scope) {
   } catch (err) {
     return { skipped: `unreadable (${err instanceof Error ? err.message : String(err)})` }
   }
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean).map(normalizeCodexLine).filter((l) => l !== null)
+  const rawLines = text.split("\n").map((l) => l.trim()).filter(Boolean)
+  // Refuse child rollouts even before the optional metadata walk, including when repo lookup is offline.
+  for (const line of rawLines) {
+    if (!line.includes("session_meta")) continue
+    let ev
+    try { ev = JSON.parse(line) } catch { continue }
+    if (ev?.type !== "session_meta") continue
+    const meta = ev.payload
+    if (meta && isChildMeta(meta)) {
+      return { skipped: "delegated or forked session" }
+    }
+  }
+  const lines = rawLines.map(normalizeCodexLine).filter((l) => l !== null)
   // The vendored parser reads a file by path and names the session after it, so it gets one, with
   // the rollout's own name, in a folder only this user can read, removed straight after.
   const dir = mkdtempSync(join(tmpdir(), "bonez-codex-"))
@@ -1356,6 +1372,9 @@ async function orgVerdict(dir, credential) {
 
 const orgLabel = (org) => (org ? `${org}'s Bonez` : "the signed-in Bonez organization")
 
+const logOtherOrg = (agent, id, verdict) =>
+  log(`upload: session=${id} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
+
 // -------------------------------------------------------------------------------- upload (background)
 
 function httpHeaders(apiKey, extra) {
@@ -1658,6 +1677,9 @@ async function uploadOne({ agent, cfg, sessionId, transcriptPath, cwd }) {
     return
   }
 
+  if (agent === "cursor" && !await cursorRootAllowed(transcriptPath, conversation.sessionId)) return
+  if (!await attachEvidence({ agent, cfg, transcriptPath, conversation })) return
+
   // The local dedup key comes from the CONVERSATION, never the caller, so every path that finds
   // one file (a hook's id, the catch-up, backfill) files it under one key. For Claude and Cursor
   // that is the file name, the hook's session id. For Codex it is the UUID at the end of the
@@ -1667,6 +1689,45 @@ async function uploadOne({ agent, cfg, sessionId, transcriptPath, cwd }) {
   // keys the Session node on it (`user:<user id>:<sessionId>`, import_activities._session_key),
   // so a session uploaded before as the stem would come back as a second Session under the UUID.
   return uploadConversation({ agent, cfg, scope, repos, conversation, scrubber })
+}
+
+const readers = { claude: collectClaudeEvidence, codex: collectCodexEvidence, cursor: collectCursorEvidence }
+
+// A reader never gets a credential. Only look below a root after the caller has opted in, its workspace
+// is in scope and a remote matches the signed-in organization. Recheck the account before using its answer.
+async function attachEvidence({ agent, cfg, transcriptPath, conversation }) {
+  const read = readers[agent]
+  const cwd = conversation.workspacePath
+  if (!read || !cwd || !isAbsolute(cwd) || !inCaptureScope(cfg, cwd)) return true
+  const account = healthScope()
+  if (!account || !openCodeCaptureConfig(cwd)) return true
+  const verdict = await orgVerdict(cwd)
+  if (verdict.inOrg === false) {
+    const id = agent === "codex" ? codexTranscriptId(conversation.sessionId) : conversation.sessionId
+    await logOtherOrg(agent, id, verdict)
+    return false
+  }
+  if (!verdict.inOrg) return true
+  const scope = await orgScope()
+  if (!scope.known || !scope.repos.includes(verdict.repo)) return true
+  if (healthScope() !== account || !openCodeCaptureConfig(cwd)) return false
+  let result
+  try {
+    result = await read({ transcriptPath, sessionId: conversation.sessionId, cwd, creation, rollouts: codexRollouts })
+  } catch {
+    // Unknown evidence is not an excuse to upload a potential child independently.
+    return false
+  }
+  if (result.isChild || healthScope() !== account || !openCodeCaptureConfig(cwd)) return false
+  const receipts = (result.createdPrs ?? []).filter(({ pr }) =>
+    scope.repos.includes(normalizeRepoId(`github.com/${pr.split("#")[0]}`)))
+  if (receipts.length) conversation.createdPrs = receipts.map(({ pr, via }) => ({ pr, via }))
+  if (result.delegatedSessions?.length || result.truncated) {
+    conversation.delegatedSessions = (result.delegatedSessions ?? []).map(({ id, parentId, outcome, createdAt, updatedAt }) =>
+      ({ id, parentId, outcome, createdAt, updatedAt }))
+    conversation.delegationTruncated = result.truncated === true
+  }
+  return true
 }
 
 // ------------------------------------------------------------------------------ Grok Build
@@ -1725,7 +1786,7 @@ async function uploadConversation({ agent, cfg, scope, repos, conversation, scru
   const verdict = await orgVerdict(conversation.workspacePath)
   if (verdict.inOrg === false) {
     outcome.reason = "other_organization"
-    await log(`upload: session=${dedupKey} agent=${agent} not sent — ${verdict.repo} is not a repository of ${orgLabel(verdict.org)}`)
+    await logOtherOrg(agent, dedupKey, verdict)
     return
   }
 
