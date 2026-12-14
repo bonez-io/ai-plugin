@@ -213,6 +213,18 @@ describe("refresh", () => {
     assert.equal(as.calls.token.at(-1).refresh_token, "rt-1")
   })
 
+  test("workers agree on a sign-in across rotation but not a different grant", () => {
+    const file = join(freshDir("sign-in-generation"), "credentials.json")
+    const initial = expiring()
+    const id = (value) => node(file, `console.log(c.signInId(${JSON.stringify(value)}))`).trim()
+    const first = id(initial)
+    assert.match(first, /^[a-f0-9]{64}$/)
+    assert.equal(id(initial), first)
+    assert.equal(id({ ...initial, sign_in_id: first, token: key("next"), refresh_token: key("rotated") }), first)
+    assert.notEqual(id({ ...initial, org: "another" }), first)
+    assert.notEqual(id({ ...initial, refresh_token: key("other") }), first)
+  })
+
   test("a token that is good for a while, and a key (no expiry), cost no request", async () => {
     const file = join(freshDir("cred-nofetch"), "credentials.json")
     const before = as.calls.token.length

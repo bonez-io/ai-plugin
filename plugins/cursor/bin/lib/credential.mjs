@@ -13,7 +13,7 @@
 // `token` is a key from the connect page (no refresh token, no expiry) or an OAuth access token (refreshed
 // here with its refresh token). Node built-ins only (Node 18+).
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs"
-import { createHash } from "node:crypto"
+import { scryptSync } from "node:crypto"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -296,8 +296,14 @@ export async function freshCredential(credential = readCredential(), { throwing 
 
 // Only a refresh can carry a waiting worker across a token change. A new login, even with the
 // same client and organization, is a different sign-in. Never store a second copy of the old tokens.
-const generation = (c) => createHash("sha256").update(JSON.stringify([c.server, c.org, c.client_id, c.token, c.refresh_token])).digest("hex")
-export const signInId = (c) => c.sign_in_id ?? generation(c)
+const sameGeneration = (a, b) => a.server === b.server && a.org === b.org && a.client_id === b.client_id &&
+  a.token === b.token && a.refresh_token === b.refresh_token
+
+// Older sign-ins have no id yet. Workers sharing that file must derive the same opaque id before the
+// first rotation. Retain the id across rotations; never derive it again from the replacement tokens.
+export const signInId = (c) => c.sign_in_id ?? scryptSync(
+  JSON.stringify([c.token, c.refresh_token]), JSON.stringify(["bonez-sign-in", c.server, c.org, c.client_id]), 32,
+).toString("hex")
 const changed = () => new Error("Bonez sign-in changed; retry with the current settings")
 export const RECONNECT = "Bonez session capture needs a new sign-in. Run `bonez-session-sync.mjs login` to reconnect with the same capture settings."
 
@@ -308,14 +314,14 @@ async function refresh(credential) {
     kept = undefined
     const current = readCredential()
     if (!current) throw changed()
-    if (generation(current) !== generation(credential)) {
+    if (!sameGeneration(current, credential)) {
       if (signInId(current) === signInId(credential) && !stale(current)) return current
       throw changed()
     }
     if (!stale(current)) return current
     if (current.reconnect_required || !current.refresh_token) throw new Error(RECONNECT)
     const commit = (fields) => withCredentialStore((latest) => {
-      if (!latest || generation(latest) !== generation(current)) throw changed()
+      if (!latest || !sameGeneration(latest, current)) throw changed()
       const next = { ...latest, ...fields }
       writeCredential(next)
       return next
