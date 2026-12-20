@@ -1,6 +1,6 @@
 ---
 name: finding-prior-art-and-owners
-description: Searches the team's System Model for earlier work, owners and relationships. Use when asked "who owns", "who wrote", "who should review", "why was this built", "has anyone done this before", "have we hit this error", "what changed", "what depends on this", "who calls this", "what breaks if", or when weighing a design a teammate may have already tried or rejected, or the reach of a change to a shared function, type or file. Covers code, tickets, pull requests, docs, people and the links between them.
+description: Answers questions from the company's records in the Bonez System Model. Use when asked about internal policies, procedures, decisions or facts ("what is our policy", "how does X work", "what was decided", "how many", "list all"), earlier work ("why was this built", "has anyone done this before", "have we hit this error", "what changed"), ownership ("who owns", "who wrote", "who should review") or impact ("what depends on this", "who calls this", "what breaks if"). Also use when weighing a design the team may have tried or rejected.
 ---
 
 # Finding prior art and owners
@@ -9,12 +9,18 @@ The System Model is Bonez's connected record of the organization's code, tickets
 
 ## Workflow
 
-1. **Search** with `search_system_model`, using the question's own words. Leave the record types unset until you have seen the schema's names. Each hit has a handle and the number of memories attached to it. Search finds records, not memories: a memory is reached through the record it is attached to.
-2. **Read** the top two or three hits with `get_system_model_record` before quoting anything. For a memory, `include_revisions` adds how its wording changed over time. The record has its properties, validity dates, neighbours and attached memories. A snippet and the record can disagree: the record wins. A memory attached to code is marked when the code has since changed.
+1. **Search** with `search_system_model` using the question's own words. Leave record types open until you know the schema. Batch independent searches in parallel, then do the same for independent `get_system_model_record` calls.
+2. **Read** each relevant primary record directly. Follow links and attached memories to resolve gaps. Trust the record over a snippet. Check validity dates and use `include_revisions` for a memory's history. A memory attached to code is marked when the code has since changed.
 3. **Learn the shape** with `get_system_model_schema` when you need a record type, field, link type or stored query name. With no argument it gives the overview; give it a type, a word to find, or a guide such as `queries` for details. Names are data, not convention, so read them from here and never guess.
 4. **Traverse** with `query_system_model` for relationships: a stored query by name, or a read-only BGQ query. Start from a seed you have already resolved (a symbol path, a ticket key). BGQ notes: link verbs are lowerCamelCase; annotate both ends of a multi-hop; `not { $bound edge $_ }` negates; `limit` takes a literal. Memories cannot be queried, only searched and read.
 
-## Questions this answers
+## Answering from company records
+
+- **Counts, lists, departments and areas.** Read the full workspace or organization overview (`workspace:overview`) when available, including every space. Use structured queries and check all relevant channels and record types: docs, tickets, pull requests, emails, chats and meeting notes. Apply the same criteria throughout. Count each requested item once, give the total and breakdown, and list every match when asked. Never extrapolate from one channel or the first few rows. Label incomplete coverage.
+- **Policies, procedures and decisions.** Restate the subject and give a self-contained answer. Include every relevant rule, condition, exception, caveat, count, date, participant, owner and escalation path. Preserve the wording of requirements, names, identifiers, statuses, field names, headers, events and thresholds verbatim. Give all parts now rather than summarizing or deferring details.
+- **Scope.** Answer only for the requested period, team and situation. Check what superseded what before describing current practice. If no record directly answers the question, say so without guessing from related material.
+
+## Earlier work, owners and impact
 
 - **Who owns or knows this.** Look for how people are modelled with `get_system_model_schema` (find `person`, `author`, `reviewer`), then traverse from the artifact to its authors and reviewers, and read the person's record before naming them. Weigh who reviews and merges over who committed last. Leave bots out. Two similar identities may be one unlinked person. Say how strong and how recent the evidence is.
 - **Why was this built, or has it been done.** Search the topic, the error text and the ticket vocabulary; open the hits and their memories. Check the validity date before calling something current.
@@ -25,8 +31,7 @@ The System Model is Bonez's connected record of the organization's code, tickets
 
 - An empty or partial result means these words matched nothing, not that nothing exists. Vary the phrasing once, then report coverage: "nothing indexed under these terms".
 - A tool error is not an empty answer; report its code.
-- Large results are a distribution: report counts and clusters, and open a few representatives.
-- Cite what you used as [label](~handle), copying the handle as returned. A handle is tool input, so for a person give the name and, when the record has one, its ticket or pull request link.
+- Cite only primary records that directly support the answer as [label](~handle), copying the handle as returned. Omit tangential hits. When asked for document IDs, list the exact source keys in backticks. For a person give the name and, when available, the ticket or pull request link.
 
 ## Related
 
