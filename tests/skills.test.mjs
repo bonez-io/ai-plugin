@@ -42,7 +42,10 @@ const SKILLS = {
 const TRIGGERS = {
   "recalling-team-context": [/starting a task/i, /what do we know about this/i],
   "remembering": [/"remember"/, /"from now on"/, /"we always"/],
-  "finding-prior-art-and-owners": [/"who owns"/, /"why was this built"/, /"has anyone done this before"/, /"what changed"/],
+  "finding-prior-art-and-owners": [
+    /"who owns"/, /"why was this built"/, /"has anyone done this before"/, /"what changed"/,
+    /"what is our policy"/, /"how does X work"/, /"what was decided"/, /"how many"/, /"list all"/,
+  ],
   "suggesting-loops": [/"every morning"/, /"whenever a PR opens"/, /"each release"/],
   "reviewing-with-team-rules": [/review a pull request/i],
 }
