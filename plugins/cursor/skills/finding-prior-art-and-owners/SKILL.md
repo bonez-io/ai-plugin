@@ -10,15 +10,16 @@ The System Model is Bonez's connected record of the organization's code, tickets
 ## Workflow
 
 1. **Search** with `search_system_model` using the question's own words. Leave record types open until you know the schema. Batch independent searches in parallel, then do the same for independent `get_system_model_record` calls.
-2. **Read** each relevant primary record directly. Follow links and attached memories to resolve gaps. Trust the record over a snippet. Check validity dates. Set `include_revisions` to `true` only when asked how a memory or policy changed over time. A memory attached to code is marked when the code has since changed.
+2. **Read** each relevant primary record directly. A matching snippet is a lead. Read through the relevant sections and thread replies, following linked decisions and attached memories until each part of the question is covered or you can name the gap. Check validity dates. Set `include_revisions` to `true` only when asked how a memory or policy changed over time. A memory attached to code is marked when the code has since changed.
 3. **Learn the shape** with `get_system_model_schema` when you need a record type, field, link type or stored query name. With no argument it gives the overview; give it a type, a word to find, or a guide such as `queries` for details. Names are data, not convention, so read them from here and never guess.
 4. **Traverse** with `query_system_model` for relationships: a stored query by name, or a read-only BGQ query. Start from a seed you have already resolved (a symbol path, a ticket key). BGQ notes: link verbs are lowerCamelCase; annotate both ends of a multi-hop; `not { $bound edge $_ }` negates; `limit` takes a literal. Memories cannot be queried, only searched and read.
 
 ## Answering from company records
 
-- **Counts, lists, departments and areas.** Read the full workspace or organization overview (`workspace:overview`) when available, including every space. Use structured queries and check all relevant channels and record types: docs, tickets, pull requests, emails, chats and meeting notes. Apply the criteria consistently across all matching internal records without excluding relevant matches on narrow technicalities. Count each requested item once, give the total and breakdown, and list every match when asked. Never extrapolate from one channel or the first few rows. Label incomplete coverage.
-- **Policies, procedures and decisions.** Restate the subject and give a self-contained answer. Include every relevant rule, condition, exception, caveat, count, date, participant, owner and escalation path. Preserve the wording of requirements, names, identifiers, statuses, field names, headers, events and thresholds verbatim. Give all parts now rather than summarizing or deferring details.
-- **Scope.** Answer only for the requested period, team and situation. Check what superseded what before describing current practice. If no record directly answers the question, say so without guessing from related material.
+- **Direct answer.** Name the subject and what identifies it, even for a short lookup. Connect each requested fact to that subject explicitly. Use the records' exact names, identifiers, statuses, field names, headers, events and key phrases. Never substitute a guessed equivalent for a literal label.
+- **Counts, lists, departments and areas.** Read the full workspace or organization overview (`workspace:overview`) when available, including every space. Use structured queries and check all relevant channels and record types: docs, tickets, pull requests, emails, chats and meeting notes. Test every candidate against the same criteria, including qualifiers in parentheses. Don't add unstated restrictions. Give the deduplicated total and breakdown, list every match when asked, and explain borderline cases separately. Label incomplete coverage.
+- **Policies, procedures and decisions.** Check the governing document before relying on an example. Distinguish current requirements from optional steps, proposals and superseded rules. For each case, give the trigger, action, exceptions and escalation path, including who is responsible and when. Quote approved wording in full when requested.
+- **Final check.** Compare the answer with each part of the question and its supporting passages. Include the relevant dates, participants, exact amounts, units, thresholds and caveats now. Keep the answer self-contained and within scope. If the records conflict or leave a gap, say exactly what remains unresolved.
 
 ## Earlier work, owners and impact
 
@@ -31,7 +32,7 @@ The System Model is Bonez's connected record of the organization's code, tickets
 
 - An empty or partial result means these words matched nothing, not that nothing exists. Vary the phrasing once, then report coverage: "nothing indexed under these terms".
 - A tool error is not an empty answer; report its code.
-- Cite only primary records that directly support the answer as [label](~handle), copying the handle as returned. Omit tangential hits. When asked for document IDs, list the exact source keys in backticks. For a person give the name and, when available, the ticket or pull request link.
+- Cite only primary records that directly support a claim as [label](~handle), copying the handle as returned. Omit search leads and background checks. When asked for document IDs, end with those same sources' exact keys in backticks, once each. For a person give the name and, when available, the ticket or pull request link.
 
 ## Related
 
