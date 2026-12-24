@@ -69,6 +69,7 @@ claude plugin validate plugins/claude-directory --strict --profile directory
 ./tests/test_plugins.sh        # the generated plugins: versions, file sets, marketplaces, directory rules
 ./tests/test_skills.sh         # skills and commands: tool names, descriptions, directory-safe wording, the example loops
 node scripts/check-loop-examples.mjs # every loop the building-loops skill shows is well formed
+node scripts/loop-schema.mjs --check < schema.json # the bundled schema of a loop is still the server's (--write takes the new one over)
 ./tests/test_legs.sh           # the hooks of the full builds, run from the generated folders
 ./tests/test_gate.sh           # the write gate
 ./tests/test_session_sync.sh   # session saving (stub gateway, no network)

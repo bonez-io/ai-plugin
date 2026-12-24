@@ -4,16 +4,16 @@
   "notes": [
     "A wait step costs nothing while it waits. An agent told to sleep or to keep checking is never the way.",
     "`on_timeout: continue` makes the time running out a way on; `next` says where each outcome goes.",
-    "`match` ties the wait to the pull request this run is about. Without it, a review of any pull request would end it."
+    "`match` says which event ends the wait: a review of the pull request this run is about, not of another."
   ],
   "spec": {
     "name": "review-reminder",
     "title": "Review reminder",
-    "on": {
+    "on": [{
       "event": "github.pull_request.changed",
       "config": {"actions": ["ready_for_review"]},
       "resources": {"repository": "acme/storefront"}
-    },
+    }],
     "steps": [
       {
         "id": "review",

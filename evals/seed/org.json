@@ -66,7 +66,7 @@
       "spec": {
         "name": "overdue-invoices-digest",
         "title": "Overdue invoices digest",
-        "on": { "schedule": "0 8 * * 1-5", "timezone": "Europe/London" },
+        "on": [{ "schedule": "0 8 * * 1-5", "timezone": "Europe/London" }],
         "steps": [
           { "id": "collect", "agent": "reporter", "task": "List the tickets labelled overdue-invoice in the Linear team FIN that are still open. In `summary` give one line per ticket with its link, or say there are none. Change nothing.", "rights": ["linear:read"], "output": { "summary": "string" } },
           { "id": "post", "action": "slack.message.send", "resources": { "channel": "#finance" }, "input": { "text": "{{collect.summary}}" } }

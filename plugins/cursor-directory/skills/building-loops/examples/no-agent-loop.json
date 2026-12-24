@@ -9,11 +9,11 @@
   "spec": {
     "name": "nightly-build-failures",
     "title": "Nightly build failures",
-    "on": {
+    "on": [{
       "event": "github.workflow_run.changed",
       "config": {"actions": ["completed"], "conclusions": ["failure", "timed_out"], "workflow_names": ["nightly"], "branches": ["main"]},
       "resources": {"repository": "acme/payments-api"}
-    },
+    }],
     "steps": [
       {
         "id": "open",

@@ -13,7 +13,7 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
 {
   "name": "pr-review-to-slack",
   "title": "Review pull requests in Slack",
-  "on": {"event": "github.pull_request.changed", "config": {"actions": ["opened"]}, "resources": {"repository": "acme/storefront"}},
+  "on": [{"event": "github.pull_request.changed", "config": {"actions": ["opened"]}, "resources": {"repository": "acme/storefront"}}],
   "steps": [
     {"id": "review", "agent": "reviewer", "input": {"pull_request": "{{trigger.pull_request.number}}"},
      "task": "Review the pull request of acme/storefront given in `pull_request`. In `summary` list the problems that matter, or say there are none.",

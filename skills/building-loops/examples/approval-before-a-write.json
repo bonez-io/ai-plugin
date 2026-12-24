@@ -4,12 +4,12 @@
   "notes": [
     "The person approves the exact text that will be published: the approval's message shows it.",
     "The write is an action after the approval. Were the right to publish in the agent's step, the approval would guard nothing.",
-    "With no `rejected` steps, a rejection ends the run and nothing is published. No answer in a day stops the run; it never publishes on silence."
+    "A rejection ends the run, with or without `rejected` steps, so nothing is published. No answer in a day stops the run; it never publishes on silence."
   ],
   "spec": {
     "name": "release-with-approval",
     "title": "Release with approval",
-    "on": {"manual": true, "input": {"tag": "string", "previous_tag": "string"}},
+    "on": [{"manual": true, "input": {"tag": "string", "previous_tag": "string"}}],
     "steps": [
       {
         "id": "draft",

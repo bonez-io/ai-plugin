@@ -15,7 +15,8 @@
 - An action's fields are written as the operation names them: `{{open.html_url}}`. Read them in the catalog before you refer to them; a field that is not listed cannot be counted on.
 - Refer only to steps that have always run by then. Inside a branch, that includes the steps before the branch.
 - To write two braces as text, write `\{{`.
-- `{{quick.text || thorough.text}}` is the first of them that ran.
+- `"{{quick.text || thorough.text}}"` is the first of them that ran. It is a whole value, never part of a longer text.
+- A list cannot hold a reference (`["{{a.x}}"]`): give the whole list as one reference.
 - What a reference cannot say (a filtered list, a person's address) can be written as a source object of the full form in the same place.
 
 ## Conditions

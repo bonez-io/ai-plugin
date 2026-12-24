@@ -9,11 +9,11 @@
   "spec": {
     "name": "support-request-routing",
     "title": "Support request routing",
-    "on": {
+    "on": [{
       "event": "jira.issue.changed",
       "config": {"actions": ["created"]},
       "resources": {"project": "SUPPORT"}
-    },
+    }],
     "steps": [
       {
         "id": "kind",
@@ -24,7 +24,6 @@
           "billing": "Invoices, charges, refunds, plans or payment methods. Not errors on the payment page.",
           "question": "The person asks how to do something and nothing is broken."
         },
-        "uncertain_below_percent": 70,
         "cases": {
           "bug": [
             {

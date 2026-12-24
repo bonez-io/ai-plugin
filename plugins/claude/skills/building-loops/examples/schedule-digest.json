@@ -10,7 +10,7 @@
     "name": "stuck-tickets-digest",
     "title": "Stuck tickets digest",
     "description": "Weekday mornings, posts the tickets that have not moved for five days.",
-    "on": {"schedule": "30 8 * * 1-5", "timezone": "Europe/London"},
+    "on": [{"schedule": "30 8 * * 1-5", "timezone": "Europe/London"}],
     "steps": [
       {
         "id": "collect",

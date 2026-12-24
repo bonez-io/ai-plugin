@@ -8,10 +8,10 @@
   "spec": {
     "name": "payments-alerts-to-discord",
     "title": "Payments alerts to Discord",
-    "on": {
+    "on": [{
       "event": "datadog.monitor.alert",
       "config": {"monitor_tags": ["team:payments"], "priorities": ["P1", "P2"], "transitions": ["triggered", "recovered"]}
-    },
+    }],
     "steps": [
       {
         "id": "tell",

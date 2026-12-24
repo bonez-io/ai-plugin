@@ -2,7 +2,7 @@
 
 ## `on`
 
-One object, or a list when several things start it.
+A list: usually one item, several when several things start it.
 
 - **A schedule**: `{"schedule": "30 8 * * 1-5", "timezone": "Europe/London"}`. Say the zone; without one it is UTC, and the time the person hears should be theirs.
 - **By hand**: `{"manual": true, "input": {"tag": "string"}}`. The fields are read as `{{trigger.tag}}`.

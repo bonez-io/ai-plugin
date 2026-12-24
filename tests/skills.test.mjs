@@ -8,10 +8,12 @@
 // Run: node --test tests/skills.test.mjs   (or ./tests/test_skills.sh)
 import { test, describe } from "node:test"
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { allProblems, exampleFiles, exampleProblems, readExample, referenceProblems, schemaProblems } from "../scripts/check-loop-examples.mjs"
+import { bundled } from "../scripts/loop-schema.mjs"
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
@@ -190,6 +192,18 @@ describe("the example loops", () => {
     assert.ok(exampleFiles().length >= 8 && exampleFiles().length <= 10)
   })
 
+  test("the bundled schema is the server's, as generated: an edit by hand or another schema is refused", () => {
+    const run = (args, input) => spawnSync(process.execPath, [join(REPO, "scripts", "loop-schema.mjs"), ...args], { input, encoding: "utf8" })
+    const { schema } = bundled()
+    assert.equal(run([]).status, 0)
+    assert.equal(run(["--check"], JSON.stringify(schema)).status, 0)
+    assert.equal(run(["--check"], JSON.stringify({ result: { tools: [{ name: "create_loop", inputSchema: { properties: { spec: schema } } }] } })).status, 0)
+    const changed = structuredClone(schema)
+    changed.properties.steps.items.properties.pause = { type: "string" }
+    assert.match(run(["--check"], JSON.stringify(changed)).stderr, /has changed/)
+    assert.match(run(["--check"], "{}").stderr, /not a loop's schema/)
+  })
+
   test("they cover every kind of step, start and several vendors", () => {
     const kinds = new Set()
     const vendors = new Set()
@@ -210,9 +224,10 @@ describe("the example loops", () => {
     const changed = (fn) => { const s = structuredClone(good); fn(s); return s }
     assert.deepEqual(schemaProblems(good), [])
     assert.match(schemaProblems(changed((s) => { s.steps[0].right = [] })).join(), /\/steps\/0: unknown key right/)
-    assert.match(schemaProblems(changed((s) => { s.steps[0].action = "slack.message.send" })).join(), /steps\/0/)
-    assert.match(schemaProblems(changed((s) => { s.on.schedule = "daily" })).join(), /\/on\/schedule/)
-    assert.match(schemaProblems(changed((s) => { delete s.steps })).join(), /lacks steps/)
+    assert.match(schemaProblems(changed((s) => { s.steps[0].action = "slack.message.send" })).join(), /\/steps\/0: has agent and action/)
+    assert.match(schemaProblems(changed((s) => { s.on = s.on[0] })).join(), /\/on: is object, not array/)
+    assert.match(schemaProblems(changed((s) => { s.steps[1].then[0].channel = "#x" })).join(), /\/steps\/1\/then\/0: unknown key channel/)
+    assert.match(schemaProblems(changed((s) => { delete s.steps })).join(), /has no steps/)
     assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{later.count}}" })).join(), /names no step/)
     assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{collect.total}}" })).join(), /collect returns no total/)
     const wait = structuredClone(readExample("wait-then-act.json").spec)

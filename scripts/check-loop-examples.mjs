@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks every loop the building-loops skill shows: the files in skills/building-loops/examples and the JSON blocks
-// in its Markdown. Offline: the shape against scripts/lib/simple-loop.schema.json, then what a schema cannot say (ids
+// in its Markdown. Offline: the shape against the server's own schema of a loop (scripts/loop-schema.mjs), then what it leaves out (ids
 // are unique, a reference names a step that runs before it and a field that step returns).
 //
 //   node scripts/check-loop-examples.mjs
@@ -10,63 +10,50 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { loopSchema } from "./loop-schema.mjs"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 export const SKILL = join(root, "skills", "building-loops")
-const SCHEMA = JSON.parse(readFileSync(join(root, "scripts", "lib", "simple-loop.schema.json"), "utf8"))
+const SCHEMA = loopSchema()
+const KINDS = ["agent", "action", "if", "switch", "classify", "approve", "wait", "for_each", "run_loop"]
 
 const typeOf = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v)
-const isObject = (v) => typeOf(v) === "object"
 
-// The part of JSON Schema the bundled schema uses. Returns problems, each `<pointer>: <what>`.
-export function schemaProblems(value, schema = SCHEMA, at = "", top = SCHEMA) {
-  if (schema.$ref) return schemaProblems(value, top.$defs[schema.$ref.split("/").pop()], at, top)
-  const out = []
-  const say = (what) => out.push(`${at || "/"}: ${what}`)
-  for (const list of [schema.anyOf, schema.oneOf]) {
-    if (!list) continue
-    const tried = list.map((s) => schemaProblems(value, s, at, top))
-    const fits = tried.filter((t) => !t.length).length
-    if (fits === 1 || (fits && list === schema.anyOf)) continue
-    // The alternative whose own key is there says it best: a step with `wait` is a wrong wait, not a wrong everything.
-    const resolved = list.map((s) => (s.$ref ? top.$defs[s.$ref.split("/").pop()] : s))
-    const byKey = resolved.findIndex((s) => s.required && isObject(value) && s.required[0] in value)
-    // Else the one that got inside the value before it found something wrong.
-    const meant = byKey >= 0 ? byKey : tried.findIndex((t) => t.length && t.every((p) => p.startsWith(`${at}/`) && !p.startsWith(`${at || "/"}: `)))
-    if (fits > 1) say("fits more than one kind")
-    else out.push(...(meant >= 0 ? tried[meant] : [`${at || "/"}: fits none of the ${list.length} allowed shapes`]))
-  }
+// The part of JSON Schema the server's schema uses. An object with `properties` holds no other key. Returns problems, each
+// `<pointer>: <what>`.
+function valueProblems(value, schema, at) {
   const type = typeOf(value)
-  if (schema.type && schema.type !== type && !(schema.type === "number" && type === "integer")) {
-    say(`is ${type}, not ${schema.type}`)
-    return out
-  }
-  if ("const" in schema && value !== schema.const) say(`is not ${JSON.stringify(schema.const)}`)
-  if (schema.enum && !schema.enum.includes(value)) say(`${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`)
-  if (type === "string") {
-    if (schema.pattern && !new RegExp(schema.pattern).test(value)) say(`${JSON.stringify(value)} does not match ${schema.pattern}`)
-    if (value.length < (schema.minLength ?? 0)) say("is empty")
-    if (value.length > (schema.maxLength ?? Infinity)) say("is too long")
-  }
-  if (type === "integer" || type === "number") {
-    if (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) say("is out of range")
-  }
-  if (type === "array") {
-    if (value.length < (schema.minItems ?? 0)) say("has too few items")
-    if (schema.items) value.forEach((v, i) => out.push(...schemaProblems(v, schema.items, `${at}/${i}`, top)))
-  }
-  if (type === "object") {
-    const keys = Object.keys(value)
-    for (const key of schema.required ?? []) if (!(key in value)) say(`lacks ${key}`)
-    if (keys.length < (schema.minProperties ?? 0) || keys.length > (schema.maxProperties ?? Infinity)) say("has too few or too many keys")
-    for (const key of keys) {
-      const known = schema.properties?.[key]
-      if (known) out.push(...schemaProblems(value[key], known, `${at}/${key}`, top))
-      else if (schema.additionalProperties === false) say(`unknown key ${key}`)
-      else if (isObject(schema.additionalProperties)) out.push(...schemaProblems(value[key], schema.additionalProperties, `${at}/${key}`, top))
-    }
-  }
-  return out
+  if (schema.type && schema.type !== type) return [`${at || "/"}: is ${type}, not ${schema.type}`]
+  if (schema.enum && !schema.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`]
+  if (type === "array") return schema.items ? value.flatMap((v, i) => valueProblems(v, schema.items, `${at}/${i}`)) : []
+  if (type !== "object" || !schema.properties) return []
+  return [
+    ...(schema.required ?? []).filter((k) => !(k in value)).map((k) => `${at || "/"}: lacks ${k}`),
+    ...Object.keys(value).flatMap((k) => (schema.properties[k] ? valueProblems(value[k], schema.properties[k], `${at}/${k}`) : [`${at || "/"}: unknown key ${k}`])),
+  ]
+}
+
+const STEP = SCHEMA.properties.steps.items
+const listProblems = (steps, at) => (Array.isArray(steps) ? steps.flatMap((step, i) => stepProblems(step, `${at}/${i}`)) : [`${at}: is not a list of steps`])
+
+// One step, in the server's words, and what it draws only one level of: exactly one kind, and the steps inside it.
+function stepProblems(step, at) {
+  const shape = valueProblems(step, STEP, at)
+  if (shape.length) return shape
+  const kinds = KINDS.filter((k) => k in step)
+  if (kinds.length !== 1) return [`${at}: has ${kinds.length ? kinds.join(" and ") : "no kind"}, and a step has exactly one of ${KINDS.join(", ")}`]
+  return nestedLists(step).flatMap(([name, list]) => listProblems(list, `${at}/${name}`))
+}
+
+export function schemaProblems(spec) {
+  const shape = valueProblems(spec, SCHEMA, "")
+  if (shape.length) return shape
+  const starts = spec.on ?? []
+  return [
+    ...(starts.length ? [] : ["/on: nothing starts it"]),
+    ...starts.flatMap((start, i) => (["event", "schedule", "manual"].filter((k) => k in start).length === 1 ? [] : [`/on/${i}: has exactly one of event, schedule, manual`])),
+    ...(spec.steps?.length ? listProblems(spec.steps, "/steps") : ["/steps: has no steps"]),
+  ]
 }
 
 // Every `{{reference}}` in a value, with where it is.
@@ -94,7 +81,7 @@ const outcomesOf = (step) =>
 export function referenceProblems(spec) {
   const out = []
   const ids = new Set()
-  const starts = [].concat(spec.on)
+  const starts = spec.on
   const inputs = starts.length === 1 && (starts[0].manual || starts[0].input) ? Object.keys(starts[0].input ?? {}) : undefined
   // `before`: step id -> the step, for those that have always run by now.
   const walk = (steps, before, inItem, at) => {
@@ -152,8 +139,8 @@ export function editProblems(edits, spec) {
     if (!(edit.op in OPS)) return say(`unknown op ${edit.op}`)
     for (const key of OPS[edit.op]) if (!(key in edit)) say(`${edit.op} lacks ${key}`)
     for (const key of Object.keys(edit)) if (!EDIT_KEYS.includes(key)) say(`unknown key ${key}`)
-    if (edit.op === "add_step") out.push(...schemaProblems(edit.step, { $ref: "#/$defs/step" }, `/edits/${i}/step`))
-    if (edit.op === "set" && edit.set?.on) out.push(...schemaProblems(edit.set.on, SCHEMA.properties.on, `/edits/${i}/set/on`))
+    if (edit.op === "add_step") out.push(...stepProblems(edit.step, `/edits/${i}/step`))
+    if (edit.op === "set" && edit.set?.on) out.push(...valueProblems(edit.set.on, SCHEMA.properties.on, `/edits/${i}/set/on`))
     if (!spec) return
     for (const key of ["id", "after", "before", "in"]) if (edit[key] && !steps.has(edit[key])) say(`no step ${edit[key]}`)
     if (edit.op === "replace_text" && steps.get(edit.id)?.[edit.field]?.split(edit.find).length !== 2) say("find does not match exactly once")

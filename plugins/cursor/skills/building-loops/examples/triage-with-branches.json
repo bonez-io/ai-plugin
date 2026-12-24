@@ -9,11 +9,11 @@
   "spec": {
     "name": "new-ticket-triage",
     "title": "New ticket triage",
-    "on": {
+    "on": [{
       "event": "linear.issue.changed",
       "config": {"actions": ["created"]},
       "when": {"value": "{{trigger.issue.team_key}}", "op": "equals", "to": "ENG"}
-    },
+    }],
     "steps": [
       {
         "id": "assess",

@@ -9,7 +9,7 @@
   "spec": {
     "name": "quiet-pull-requests",
     "title": "Quiet pull requests",
-    "on": {"schedule": "0 10 * * 2", "timezone": "America/New_York"},
+    "on": [{"schedule": "0 10 * * 2", "timezone": "America/New_York"}],
     "steps": [
       {
         "id": "open",

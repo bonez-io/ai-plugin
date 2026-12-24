@@ -9,11 +9,11 @@
   "spec": {
     "name": "merge-request-review",
     "title": "Merge request review",
-    "on": {
+    "on": [{
       "event": "gitlab.merge_request.changed",
       "config": {"actions": ["opened"]},
       "resources": {"project": "acme/warehouse"}
-    },
+    }],
     "steps": [
       {
         "id": "review",
@@ -38,11 +38,11 @@
       {
         "op": "set",
         "set": {
-          "on": {
+          "on": [{
             "event": "gitlab.merge_request.changed",
             "config": {"actions": ["opened"], "target_branches": ["main"]},
             "resources": {"project": "acme/warehouse"}
-          }
+          }]
         }
       },
       {"op": "replace_text", "id": "review", "field": "task", "find": "Look for bugs and unclear names.", "with": "Look for bugs, unclear names and missing tests."},

@@ -10,7 +10,7 @@
     {
       "name": "error-investigation",
       "title": "Error investigation",
-      "on": {"event": "loop.called", "input": {"error_id": "string", "title": "string", "issue_number": "integer"}},
+      "on": [{"event": "loop.called", "input": {"error_id": "string", "title": "string", "issue_number": "integer"}}],
       "steps": [
         {
           "id": "look",
@@ -32,7 +32,7 @@
   "spec": {
     "name": "fatal-errors",
     "title": "Fatal errors",
-    "on": {"event": "sentry.issue_alert.triggered", "config": {"levels": ["fatal"]}},
+    "on": [{"event": "sentry.issue_alert.triggered", "config": {"levels": ["fatal"]}}],
     "steps": [
       {
         "id": "open",
