@@ -74,7 +74,7 @@ function answerLoop(name, a, loops) {
     return written(loop, { ...(a.publish ? live : {}), ...(a.dry_run ? { saved: false } : {}) })
   }
   if (!known) return { error: "loop_not_found", message: "No such loop. list_loops shows the available ones." }
-  if (name === "get_loop") return { loop: known, runs: [] }
+  if (name === "get_loop") return { loop: written(known).loop, rights: written(known).rights, spec: known.spec, showing: known.state === "draft" ? "draft" : "live", recent_runs: [] }
   if (name === "update_loop") {
     if (a.state) known.state = a.state
     if (a.spec && !a.dry_run) known.spec = a.spec
@@ -86,7 +86,7 @@ function answerLoop(name, a, loops) {
     return written(known, live)
   }
   return {
-    started: true, flow_run_id: "eval-trial-1", status: "succeeded", trial: true,
+    started: true, flow_run_id: "eval-trial-1", run: { status: "succeeded", trial: true },
     steps: (known.spec.steps ?? []).map((s) => (s.agent ? { id: s.id, trial: "not_started" } : { id: s.id, trial: "held", would_send: s.input })),
     next: "Nothing was sent. Agent steps did not run: give their results in outputs to see the text they lead to.",
   }
@@ -135,7 +135,7 @@ function answer(name, args, { older = false, loops = new Map() } = {}) {
       return { items: wanted, total: wanted.length }
     }
     case "list_loop_resources":
-      return { items: SEED.loop_resources.filter((r) => (!a.type || r.type === a.type) && (!a.words || r.name.includes(String(a.words).replace(/^#/, "")))), next_cursor: null }
+      return { items: SEED.loop_resources.filter((r) => (!a.type || r.type === a.type) && (!a.operation_type || r.type.split(".")[0] === a.operation_type.split(".")[0]) && (!a.words || r.name.includes(String(a.words).replace(/^#/, "")))), next_cursor: null }
     case "list_loop_events":
       return { items: [], next_cursor: null }
     case "create_loop":

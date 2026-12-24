@@ -8,7 +8,7 @@
 |---|---|
 | No run at all | the loop is paused or only a draft; the trigger's filters; `list_loop_events` shows what arrived and whether it was taken |
 | A step failed | its error: no access, not found, a wrong input. Fix the cause in the loop or the connection |
-| Done, but the result is thin | the step's own outcome (`partial` is not a success), what it says it could not read, and its `rights` |
+| Done, but the result is thin | `reported`, the agent steps that finished only part of their task; what they say they could not read; their `rights` |
 | A step was skipped | the condition before it, with the values it saw |
 | It waits | what for: an approval names who must answer and has a link. The person decides, never you |
 | It ran twice, or too often | the trigger's actions, and whether the loop starts itself |

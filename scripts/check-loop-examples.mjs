@@ -71,7 +71,7 @@ export function schemaProblems(value, schema = SCHEMA, at = "", top = SCHEMA) {
 
 // Every `{{reference}}` in a value, with where it is.
 function* references(value, at) {
-  if (typeof value === "string") for (const m of value.matchAll(/(?<!\\)\{\{\s*([^}]+?)\s*\}\}/g)) yield { at, path: m[1].split(".") }
+  if (typeof value === "string") for (const m of value.matchAll(/(?<!\\)\{\{\s*([^}]+?)\s*\}\}/g)) for (const name of m[1].split("||")) yield { at, path: name.trim().split(".") }
   else if (value && typeof value === "object") for (const [k, v] of Object.entries(value)) yield* references(v, `${at}/${k}`)
 }
 
@@ -84,11 +84,18 @@ function nestedLists(step) {
   ]
 }
 
+// How a step can end when all goes well: what `next` may name.
+const outcomesOf = (step) =>
+  step.wait !== undefined ? [step.wait.check ? "met" : "arrived"]
+    : step.approve !== undefined ? ["approved", "rejected", "no_answer"]
+      : step.classify !== undefined ? [...Object.keys(step.labels), "uncertain"]
+        : step.outcomes ?? ["done"]
+
 export function referenceProblems(spec) {
   const out = []
   const ids = new Set()
   const starts = [].concat(spec.on)
-  const inputs = starts.length === 1 && starts[0].manual ? Object.keys(starts[0].input ?? {}) : undefined
+  const inputs = starts.length === 1 && (starts[0].manual || starts[0].input) ? Object.keys(starts[0].input ?? {}) : undefined
   // `before`: step id -> the step, for those that have always run by now.
   const walk = (steps, before, inItem, at) => {
     const seen = new Map(before)
@@ -96,6 +103,7 @@ export function referenceProblems(spec) {
       const here = `${at}/${i}`
       const own = Object.fromEntries(Object.entries(step).filter(([k]) => !["then", "else", "rejected", "cases", "steps", "next"].includes(k)))
       if (own.switch) own.switch = own.switch.map(({ when }) => ({ when }))
+      if (step.agent && [...references(step.task, "")].length) out.push(`${here}/task: a task is fixed words; give the value in input`)
       for (const { at: where, path } of references(own, here)) {
         const [head, field] = path
         const written = `{{${path.join(".")}}}`
@@ -104,7 +112,7 @@ export function referenceProblems(spec) {
           if (inputs && field && !inputs.includes(field)) out.push(`${where}: ${written} is not an input of the loop`)
         } else if (head === "item" || head === "index") {
           if (!inItem) out.push(`${where}: ${written} is only there inside for_each`)
-        } else if (head === step.id && step.wait?.check) continue
+        } else if (head === "result" && step.wait?.check) continue
         else if (!seen.has(head)) out.push(`${where}: ${written} names no step that has always run by then`)
         else if (seen.get(head).agent && field && !(field in (seen.get(head).output ?? { summary: "string" }))) out.push(`${where}: ${head} returns no ${field}`)
       }
@@ -117,8 +125,13 @@ export function referenceProblems(spec) {
     })
   }
   walk(spec.steps, new Map(), false, "/steps")
+  for (const { at, path } of references(spec.output, "/output")) if (path[0] !== "trigger" && !ids.has(path[0])) out.push(`${at}: {{${path.join(".")}}} names no step`)
   const targets = (step) => (typeof step.next === "string" ? [step.next] : Object.values(step.next ?? {}))
   const check = (steps) => steps.forEach((step) => {
+    if (step.next && typeof step.next === "object") {
+      const allowed = [...outcomesOf(step), "failed", "timed_out"]
+      for (const o of Object.keys(step.next)) if (step.run_loop === undefined && !allowed.includes(o)) out.push(`${step.id}: it never ends ${o}; it ends ${allowed.join(", ")}`)
+    }
     for (const t of targets(step)) if (t !== "end" && !ids.has(t)) out.push(`${step.id}: next names no step ${t}`)
     nestedLists(step).forEach(([, list]) => check(list))
   })

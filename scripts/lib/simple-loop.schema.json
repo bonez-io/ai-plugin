@@ -1,147 +1,820 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "A loop in the simple form",
-  "type": "object",
-  "required": ["name", "on", "steps"],
-  "additionalProperties": false,
-  "properties": {
-    "name": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 63},
-    "title": {"type": "string", "minLength": 1},
-    "description": {"type": "string"},
-    "on": {"anyOf": [{"$ref": "#/$defs/start"}, {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/start"}}]},
-    "steps": {"$ref": "#/$defs/steps"},
-    "limits": {"type": "object"},
-    "subject": {},
-    "environment": {},
-    "secrets": {},
-    "owner": {},
-    "scope": {},
-    "metadata": {"type": "object"},
-    "stages": {},
-    "on_unhandled": {},
-    "output_schema": {}
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "A loop in the simple form",
+ "type": "object",
+ "required": [
+  "name",
+  "on",
+  "steps"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "name": {
+   "type": "string",
+   "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+   "maxLength": 63
   },
-  "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z][a-z0-9]*([-_][a-z0-9]+)*$", "maxLength": 64},
-    "operation": {"type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+(@[0-9]+)?$"},
-    "duration": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "string", "pattern": "^[1-9][0-9]*[smhd]$"}]},
-    "on_timeout": {"enum": ["continue", "fail"]},
-    "typed": {"anyOf": [{"enum": ["string", "integer", "number", "boolean", "array", "object"]}, {"type": "object", "required": ["type"]}]},
-    "fields": {"type": "object", "additionalProperties": {"$ref": "#/$defs/typed"}},
-    "place": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "object"}, {"type": "array", "minItems": 1, "items": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "object"}]}}]},
-    "places": {"type": "object", "additionalProperties": {"$ref": "#/$defs/place"}},
-    "leaf": {
-      "type": "object",
-      "required": ["value"],
-      "additionalProperties": false,
-      "properties": {
-        "value": {},
-        "op": {"enum": ["equals", "not_equals", "in", "not_in", "truthy", "falsy", "exists", "not_exists", "contains", "not_contains", "contains_any", "contains_all", "starts_with", "ends_with", "gt", "gte", "lt", "lte", "empty", "not_empty"]},
-        "to": {},
-        "ignore_case": {"type": "boolean"}
-      }
+  "title": {
+   "type": "string",
+   "minLength": 1
+  },
+  "description": {
+   "type": "string"
+  },
+  "on": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/start"
     },
-    "condition": {
+    {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/start"
+     }
+    }
+   ]
+  },
+  "steps": {
+   "$ref": "#/$defs/steps"
+  },
+  "limits": {
+   "type": "object"
+  },
+  "subject": {},
+  "environment": {},
+  "secrets": {},
+  "owner": {},
+  "scope": {
+   "enum": [
+    "org",
+    "personal"
+   ]
+  },
+  "metadata": {
+   "type": "object"
+  },
+  "stages": {},
+  "on_unhandled": {},
+  "output_schema": {},
+  "output": {
+   "type": "object",
+   "minProperties": 1
+  }
+ },
+ "$defs": {
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z][a-z0-9]*([-_][a-z0-9]+)*$",
+   "maxLength": 64
+  },
+  "operation": {
+   "type": "string",
+   "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_]*)+(@[0-9]+)?$"
+  },
+  "duration": {
+   "anyOf": [
+    {
+     "type": "integer",
+     "minimum": 1
+    },
+    {
+     "type": "string",
+     "pattern": "^[1-9][0-9]*[smhdw]( ?[1-9][0-9]*[smhdw])*$"
+    }
+   ]
+  },
+  "on_timeout": {
+   "enum": [
+    "stop",
+    "continue"
+   ]
+  },
+  "typed": {
+   "anyOf": [
+    {
+     "type": "string",
+     "pattern": "^(string|integer|number|boolean|object|any)(\\[\\])?\\??$"
+    },
+    {
+     "type": "array",
+     "minItems": 1,
+     "items": {
       "anyOf": [
-        {"$ref": "#/$defs/leaf"},
-        {"type": "object", "required": ["all"], "additionalProperties": false, "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/leaf"}}}}
+       {
+        "type": "string",
+        "minLength": 1
+       },
+       {
+        "type": "object"
+       }
       ]
+     }
     },
-    "start": {
-      "oneOf": [
-        {"type": "object", "required": ["schedule"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "opens": {"type": "boolean"}, "schedule": {"type": "string", "pattern": "^\\S+( \\S+){4}$"}, "timezone": {"type": "string"}}},
-        {"type": "object", "required": ["manual"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "opens": {"type": "boolean"}, "manual": {"const": true}, "input": {"$ref": "#/$defs/fields"}}},
-        {"type": "object", "required": ["event"], "additionalProperties": false, "properties": {"id": {"$ref": "#/$defs/id"}, "opens": {"type": "boolean"}, "event": {"$ref": "#/$defs/operation"}, "config": {"type": "object"}, "resources": {"$ref": "#/$defs/places"}, "when": {"$ref": "#/$defs/condition"}}}
-      ]
+    {
+     "type": "object"
+    }
+   ]
+  },
+  "fields": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/typed"
+   }
+  },
+  "place": {
+   "anyOf": [
+    {
+     "type": "string",
+     "minLength": 1
     },
-    "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/step"}},
-    "next": {"anyOf": [{"$ref": "#/$defs/id"}, {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/id"}}]},
-    "on_failure": {"enum": ["stop", "continue"]},
-    "step": {
-      "oneOf": [
-        {"$ref": "#/$defs/agent"}, {"$ref": "#/$defs/action"}, {"$ref": "#/$defs/if"}, {"$ref": "#/$defs/switch"}, {"$ref": "#/$defs/classify"},
-        {"$ref": "#/$defs/approve"}, {"$ref": "#/$defs/wait"}, {"$ref": "#/$defs/for_each"}, {"$ref": "#/$defs/run_loop"}, {"$ref": "#/$defs/kind"}
+    {
+     "type": "object"
+    },
+    {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "anyOf": [
+       {
+        "type": "string",
+        "minLength": 1
+       },
+       {
+        "type": "object"
+       }
       ]
+     }
+    }
+   ]
+  },
+  "places": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/place"
+   }
+  },
+  "leaf": {
+   "type": "object",
+   "required": [
+    "value"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "value": {},
+    "op": {
+     "enum": [
+      "equals",
+      "not_equals",
+      "in",
+      "not_in",
+      "truthy",
+      "falsy",
+      "exists",
+      "not_exists",
+      "contains",
+      "not_contains",
+      "contains_any",
+      "contains_all",
+      "starts_with",
+      "ends_with",
+      "gt",
+      "gte",
+      "lt",
+      "lte",
+      "empty",
+      "not_empty"
+     ]
+    },
+    "to": {},
+    "ignore_case": {
+     "type": "boolean"
+    },
+    "each": {
+     "type": "string"
+    },
+    "items": {
+     "enum": [
+      "any",
+      "all"
+     ]
+    },
+    "where": {
+     "type": "object"
+    }
+   }
+  },
+  "condition": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/leaf"
+    },
+    {
+     "type": "object",
+     "required": [
+      "all"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "all": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/leaf"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "start": {
+   "oneOf": [
+    {
+     "type": "object",
+     "required": [
+      "schedule"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "$ref": "#/$defs/id"
+      },
+      "opens": {
+       "type": "boolean"
+      },
+      "schedule": {
+       "type": "string",
+       "pattern": "^\\S+( \\S+){4}$"
+      },
+      "timezone": {
+       "type": "string"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "manual"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "$ref": "#/$defs/id"
+      },
+      "opens": {
+       "type": "boolean"
+      },
+      "manual": {
+       "const": true
+      },
+      "input": {
+       "$ref": "#/$defs/fields"
+      }
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "event"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "id": {
+       "$ref": "#/$defs/id"
+      },
+      "opens": {
+       "type": "boolean"
+      },
+      "event": {
+       "$ref": "#/$defs/operation"
+      },
+      "config": {
+       "type": "object"
+      },
+      "resources": {
+       "$ref": "#/$defs/places"
+      },
+      "when": {
+       "$ref": "#/$defs/condition"
+      },
+      "input": {
+       "$ref": "#/$defs/fields"
+      },
+      "connection": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    }
+   ]
+  },
+  "steps": {
+   "type": "array",
+   "minItems": 1,
+   "items": {
+    "$ref": "#/$defs/step"
+   }
+  },
+  "next": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/id"
+    },
+    {
+     "type": "object",
+     "minProperties": 1,
+     "additionalProperties": {
+      "$ref": "#/$defs/id"
+     }
+    }
+   ]
+  },
+  "on_failure": {
+   "enum": [
+    "stop",
+    "continue"
+   ]
+  },
+  "step": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/agent"
+    },
+    {
+     "$ref": "#/$defs/action"
+    },
+    {
+     "$ref": "#/$defs/if"
+    },
+    {
+     "$ref": "#/$defs/switch"
+    },
+    {
+     "$ref": "#/$defs/classify"
+    },
+    {
+     "$ref": "#/$defs/approve"
+    },
+    {
+     "$ref": "#/$defs/wait"
+    },
+    {
+     "$ref": "#/$defs/for_each"
+    },
+    {
+     "$ref": "#/$defs/run_loop"
+    },
+    {
+     "$ref": "#/$defs/kind"
+    }
+   ]
+  },
+  "agent": {
+   "type": "object",
+   "required": [
+    "agent",
+    "task"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
+    },
+    "on_failure": {
+     "$ref": "#/$defs/on_failure"
     },
     "agent": {
-      "type": "object", "required": ["agent", "task"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"}, "on_failure": {"$ref": "#/$defs/on_failure"},
-        "agent": {"anyOf": [{"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"}, {"type": "object", "required": ["ref"]}]},
-        "task": {"type": "string", "minLength": 1, "maxLength": 20000},
-        "rights": {"type": "array", "items": {"type": "string", "pattern": "^[a-z]+(:[a-z_]+)+$"}},
-        "output": {"$ref": "#/$defs/fields"},
-        "input": {"type": "object"}, "resources": {"$ref": "#/$defs/places"}, "limits": {"type": "object"}, "environment": {"enum": ["loop", "none"]}
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      {
+       "type": "object",
+       "required": [
+        "ref"
+       ]
       }
+     ]
+    },
+    "task": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 20000
+    },
+    "rights": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[a-z]+(:[a-z_]+)+$"
+     }
+    },
+    "output": {
+     "$ref": "#/$defs/fields"
+    },
+    "input": {
+     "type": "object"
+    },
+    "resources": {
+     "$ref": "#/$defs/places"
+    },
+    "limits": {
+     "type": "object"
+    },
+    "environment": {
+     "enum": [
+      "loop",
+      "none"
+     ]
+    },
+    "connection": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "action": {
+   "type": "object",
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
+    },
+    "on_failure": {
+     "$ref": "#/$defs/on_failure"
     },
     "action": {
-      "type": "object", "required": ["action"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"}, "on_failure": {"$ref": "#/$defs/on_failure"},
-        "action": {"$ref": "#/$defs/operation"}, "input": {"type": "object"}, "config": {"type": "object"}, "resources": {"$ref": "#/$defs/places"}
-      }
+     "$ref": "#/$defs/operation"
+    },
+    "input": {
+     "type": "object"
+    },
+    "config": {
+     "type": "object"
+    },
+    "resources": {
+     "$ref": "#/$defs/places"
+    },
+    "connection": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "if": {
+   "type": "object",
+   "required": [
+    "if"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
     },
     "if": {
-      "type": "object", "required": ["if"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"},
-        "if": {"$ref": "#/$defs/condition"}, "then": {"$ref": "#/$defs/steps"}, "else": {"$ref": "#/$defs/steps"}
-      }
+     "$ref": "#/$defs/condition"
+    },
+    "then": {
+     "$ref": "#/$defs/steps"
+    },
+    "else": {
+     "$ref": "#/$defs/steps"
+    }
+   }
+  },
+  "switch": {
+   "type": "object",
+   "required": [
+    "switch"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
     },
     "switch": {
-      "type": "object", "required": ["switch"], "additionalProperties": false,
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "required": [
+       "when",
+       "steps"
+      ],
+      "additionalProperties": false,
       "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"},
-        "switch": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["when", "steps"], "additionalProperties": false, "properties": {"when": {"$ref": "#/$defs/condition"}, "steps": {"$ref": "#/$defs/steps"}}}},
-        "else": {"$ref": "#/$defs/steps"}
+       "when": {
+        "$ref": "#/$defs/condition"
+       },
+       "steps": {
+        "$ref": "#/$defs/steps"
+       }
       }
+     }
+    },
+    "else": {
+     "$ref": "#/$defs/steps"
+    }
+   }
+  },
+  "classify": {
+   "type": "object",
+   "required": [
+    "classify",
+    "labels"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
+    },
+    "on_failure": {
+     "$ref": "#/$defs/on_failure"
     },
     "classify": {
-      "type": "object", "required": ["classify", "labels"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"}, "on_failure": {"$ref": "#/$defs/on_failure"},
-        "classify": {"type": "string", "minLength": 1}, "input": {"type": "object"},
-        "labels": {"type": "object", "minProperties": 2, "maxProperties": 16, "additionalProperties": {"type": "string", "minLength": 1}},
-        "uncertain_below_percent": {"type": "integer", "minimum": 1, "maximum": 99},
-        "cases": {"type": "object", "additionalProperties": {"$ref": "#/$defs/steps"}}
-      }
+     "type": "string",
+     "minLength": 1
+    },
+    "input": {
+     "type": "object"
+    },
+    "labels": {
+     "type": "object",
+     "minProperties": 2,
+     "maxProperties": 16,
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "uncertain_below_percent": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 99
+    },
+    "cases": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/steps"
+     }
+    }
+   }
+  },
+  "approve": {
+   "type": "object",
+   "required": [
+    "approve",
+    "ask"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
     },
     "approve": {
-      "type": "object", "required": ["approve", "ask"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"},
-        "approve": {"type": "string", "minLength": 1},
-        "ask": {"type": "array", "minItems": 1, "items": {"anyOf": [{"type": "string", "minLength": 1}, {"type": "object"}]}},
-        "timeout": {"$ref": "#/$defs/duration"}, "on_timeout": {"$ref": "#/$defs/on_timeout"}, "rejected": {"$ref": "#/$defs/steps"}
+     "type": "string",
+     "minLength": 1
+    },
+    "ask": {
+     "anyOf": [
+      {
+       "type": "string",
+       "minLength": 1
+      },
+      {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "anyOf": [
+         {
+          "type": "string",
+          "minLength": 1
+         },
+         {
+          "type": "object"
+         }
+        ]
+       }
       }
+     ]
+    },
+    "timeout": {
+     "$ref": "#/$defs/duration"
+    },
+    "on_timeout": {
+     "$ref": "#/$defs/on_timeout"
+    },
+    "rejected": {
+     "$ref": "#/$defs/steps"
+    },
+    "input": {
+     "type": "object"
+    },
+    "items": {
+     "type": "string"
+    },
+    "exclude_run_people": {
+     "type": "boolean"
+    }
+   }
+  },
+  "wait": {
+   "type": "object",
+   "required": [
+    "wait"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
     },
     "wait": {
-      "type": "object", "required": ["wait"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"},
-        "wait": {
-          "anyOf": [
-            {"$ref": "#/$defs/duration"},
-            {"type": "object", "required": ["event", "timeout"], "additionalProperties": false, "properties": {"event": {"$ref": "#/$defs/operation"}, "config": {"type": "object"}, "resources": {"$ref": "#/$defs/places"}, "match": {}, "timeout": {"$ref": "#/$defs/duration"}, "on_timeout": {"$ref": "#/$defs/on_timeout"}}},
-            {"type": "object", "required": ["check", "until", "timeout"], "additionalProperties": false, "properties": {"check": {"$ref": "#/$defs/operation"}, "input": {"type": "object"}, "resources": {"$ref": "#/$defs/places"}, "until": {"$ref": "#/$defs/condition"}, "every": {"$ref": "#/$defs/duration"}, "timeout": {"$ref": "#/$defs/duration"}, "on_timeout": {"$ref": "#/$defs/on_timeout"}}}
-          ]
+     "anyOf": [
+      {
+       "$ref": "#/$defs/duration"
+      },
+      {
+       "type": "object",
+       "required": [
+        "event"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "event": {
+         "$ref": "#/$defs/operation"
+        },
+        "config": {
+         "type": "object"
+        },
+        "resources": {
+         "$ref": "#/$defs/places"
+        },
+        "match": {
+         "type": "object",
+         "minProperties": 1
+        },
+        "timeout": {
+         "$ref": "#/$defs/duration"
+        },
+        "on_timeout": {
+         "$ref": "#/$defs/on_timeout"
+        },
+        "connection": {
+         "type": "string",
+         "minLength": 1
+        },
+        "about_subject": {
+         "type": "boolean"
         }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "check",
+        "until"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "check": {
+         "$ref": "#/$defs/operation"
+        },
+        "input": {
+         "type": "object"
+        },
+        "resources": {
+         "$ref": "#/$defs/places"
+        },
+        "until": {
+         "$ref": "#/$defs/condition"
+        },
+        "every": {
+         "$ref": "#/$defs/duration"
+        },
+        "timeout": {
+         "$ref": "#/$defs/duration"
+        },
+        "on_timeout": {
+         "$ref": "#/$defs/on_timeout"
+        },
+        "connection": {
+         "type": "string",
+         "minLength": 1
+        },
+        "max_every": {
+         "$ref": "#/$defs/duration"
+        }
+       }
       }
+     ]
+    }
+   }
+  },
+  "for_each": {
+   "type": "object",
+   "required": [
+    "for_each",
+    "steps"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
     },
-    "for_each": {
-      "type": "object", "required": ["for_each", "steps"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"},
-        "for_each": {}, "steps": {"$ref": "#/$defs/steps"}, "concurrency": {"type": "integer", "minimum": 1, "maximum": 16}
-      }
+    "next": {
+     "$ref": "#/$defs/next"
+    },
+    "for_each": {},
+    "steps": {
+     "$ref": "#/$defs/steps"
+    },
+    "concurrency": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 16
+    },
+    "subject_per_item": {
+     "type": "boolean"
+    }
+   }
+  },
+  "run_loop": {
+   "type": "object",
+   "required": [
+    "run_loop"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/id"
+    },
+    "next": {
+     "$ref": "#/$defs/next"
+    },
+    "on_failure": {
+     "$ref": "#/$defs/on_failure"
     },
     "run_loop": {
-      "type": "object", "required": ["run_loop"], "additionalProperties": false,
-      "properties": {
-        "id": {"$ref": "#/$defs/id"}, "next": {"$ref": "#/$defs/next"}, "on_failure": {"$ref": "#/$defs/on_failure"},
-        "run_loop": {"type": "string", "minLength": 1}, "input": {"type": "object"}, "timeout": {"$ref": "#/$defs/duration"}, "on_timeout": {"$ref": "#/$defs/on_timeout"}
-      }
+     "type": "string",
+     "minLength": 1
     },
-    "kind": {"type": "object", "required": ["kind"], "properties": {"kind": {"enum": ["trigger", "agent", "action", "classifier", "branch", "repeat", "wait", "approval", "run_loop", "for_each"]}}}
+    "input": {
+     "type": "object"
+    },
+    "timeout": {
+     "$ref": "#/$defs/duration"
+    },
+    "on_timeout": {
+     "$ref": "#/$defs/on_timeout"
+    },
+    "subject": {}
+   }
+  },
+  "kind": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "properties": {
+    "kind": {
+     "enum": [
+      "trigger",
+      "agent",
+      "action",
+      "classifier",
+      "branch",
+      "repeat",
+      "wait",
+      "approval",
+      "run_loop",
+      "for_each"
+     ]
+    }
+   }
   }
+ }
 }

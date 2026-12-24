@@ -15,7 +15,8 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
   "title": "Review pull requests in Slack",
   "on": {"event": "github.pull_request.changed", "config": {"actions": ["opened"]}, "resources": {"repository": "acme/storefront"}},
   "steps": [
-    {"id": "review", "agent": "reviewer", "task": "Review pull request {{trigger.pull_request.number}}. In `summary` list the problems that matter, or say there are none.",
+    {"id": "review", "agent": "reviewer", "input": {"pull_request": "{{trigger.pull_request.number}}"},
+     "task": "Review the pull request of acme/storefront given in `pull_request`. In `summary` list the problems that matter, or say there are none.",
      "rights": ["github:pr:read"], "output": {"summary": "string"}},
     {"id": "post", "action": "slack.message.send", "resources": {"channel": "#reviews"}, "input": {"text": "{{review.summary}}"}}
   ]
@@ -43,7 +44,7 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
 - **Narrow rights.** Start an agent with none and add what its task needs, reads before writes. An agent whose result an action posts needs no right to post.
 - **Filter at the start.** Name the exact actions, labels or branches on the trigger, so runs that would do nothing never begin.
 - **Do not do it twice.** Events repeat, and a schedule sees the same items every time. Look only at what changed, check for the loop's own earlier comment, and keep the loop from starting itself with what it writes.
-- **A task stands alone.** No one is there to ask: name the place, the steps, what counts, what to return, what to do when something cannot be read, and what not to touch. No secrets.
+- **A task stands alone.** It is fixed words: what differs per run goes in the step's `input`. No one is there to ask: name the place, the steps, what counts, what to return, what to do when something cannot be read, and what not to touch. No secrets.
 
 ## When something is missing
 

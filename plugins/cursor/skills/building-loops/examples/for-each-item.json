@@ -25,7 +25,8 @@
           {
             "id": "judge",
             "agent": "reviewer",
-            "task": "Look at pull request {{item.number}} of acme/storefront. Set `ask` to true only when all hold: it is not a draft, nothing happened on it for 7 days, and no comment starting with \"Still going?\" was made in the last 14 days. In `question` write one friendly sentence to its author about what it seems to be waiting for. Do not comment yourself.",
+            "input": {"number": "{{item.number}}", "title": "{{item.title}}"},
+            "task": "Look at the pull request of acme/storefront given in `number`. Set `ask` to true only when all hold: it is not a draft, nothing happened on it for 7 days, and no comment starting with \"Still going?\" was made in the last 14 days. In `question` write one friendly sentence to its author about what it seems to be waiting for. Do not comment yourself.",
             "rights": ["github:read"],
             "output": {"ask": "boolean", "question": "string"}
           },

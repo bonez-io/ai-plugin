@@ -18,10 +18,11 @@
       {
         "id": "assess",
         "agent": "triager",
-        "task": "Read the new Linear ticket {{trigger.issue.identifier}} and assess it. Set `verdict` to `needs_details` when a developer could not start on it (no steps, no expected result, no place), to `urgent` when customers are blocked or data is at risk, else to `normal`. Put in `note` the one question to ask, or the reason it is urgent, in at most two sentences. Do not change the ticket.",
+        "input": {"ticket": "{{trigger.issue.identifier}}", "title": "{{trigger.issue.title}}"},
+        "task": "Read the new Linear ticket given in `ticket` and assess it. Set `verdict` to `needs_details` when a developer could not start on it (no steps, no expected result, no place), to `urgent` when customers are blocked or data is at risk, else to `normal`. Put in `note` the one question to ask, or the reason it is urgent, in at most two sentences. Do not change the ticket.",
         "rights": ["linear:read", "graph:read"],
         "output": {
-          "verdict": {"type": "string", "enum": ["needs_details", "urgent", "normal"]},
+          "verdict": ["needs_details", "urgent", "normal"],
           "note": "string"
         }
       },

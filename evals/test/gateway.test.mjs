@@ -84,7 +84,7 @@ test("loops: a draft, a change, a trial and publishing answer as a server with d
     assert.equal((await call("run_loop_trial", { loop: "x" })).steps[0].trial, "held")
     assert.equal((await call("publish_loop", { name: "x", expected: draft.loop.version })).loop.state, "active")
     const seeded = await call("get_loop", { name: "overdue-invoices-digest" })
-    assert.deepEqual(seeded.loop.spec.on.schedule, "0 8 * * 1-5")
+    assert.equal(seeded.spec.on.schedule, "0 8 * * 1-5")
     assert.deepEqual((await call("update_loop", { name: "overdue-invoices-digest", expected: seeded.loop.version, edits: [{ op: "set", set: {} }] })).changes, ["set"])
     assert.ok(!(await on(other)("list_loops", {})).loops.some((l) => l.name === "x"))
   } finally {

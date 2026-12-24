@@ -1,6 +1,6 @@
 # Changing a loop
 
-1. **Read it**: `get_loop` gives the loop in the simple form, its draft when there is one, and its `version`.
+1. **Read it**: `get_loop` gives the loop in the simple form and its `version`. `showing` says whether you see the live loop or a draft with unpublished changes.
 2. **Change only what was asked**: `update_loop` with `name`, `expected` (that `version`) and `edits`. All edits apply or none do. The result is a draft; the live loop runs on unchanged.
 3. **Fix `problems`, try it, show the person `changes`** and any new `rights`, and publish on a yes, as for a new loop.
 

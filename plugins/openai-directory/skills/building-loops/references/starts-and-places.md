@@ -7,7 +7,7 @@ One object, or a list when several things start it.
 - **A schedule**: `{"schedule": "30 8 * * 1-5", "timezone": "Europe/London"}`. Say the zone; without one it is UTC, and the time the person hears should be theirs.
 - **By hand**: `{"manual": true, "input": {"tag": "string"}}`. The fields are read as `{{trigger.tag}}`.
 - **An event**: `{"event": "<operation>", "config": {...}, "resources": {...}, "when": <condition>}`. Find it with `get_loop_catalog`, `section: "triggers"`, then read that one in full for its filters and fields.
-- **Another loop**: `{"event": "loop.called", "config": {"input_schema": {...}}}`.
+- **Another loop**: `{"event": "loop.called", "input": {"issue_id": "string"}}`.
 
 Filter in `config` first, since it is checked before anything starts, and in `when` for what `config` cannot say. Leave out a version to get the newest; the draft keeps the one it got.
 
@@ -24,7 +24,8 @@ One event cannot stand for "all of these are done". For that, start on one and u
 
 A place by the name people use: `{"repository": "acme/storefront"}`, `{"channel": "#reviews"}`, `{"team": "ENG"}`. The keys are the operation's own, given in the catalog.
 
-- `list_loop_resources` finds them by `words`, for a `type` or for an `operation`. What it does not list, the loop cannot reach.
+- An action without `resources` uses the event's own place, where it has one. Name it when it is another.
+- `list_loop_resources` finds them by `words`, for a `type`, or by `operation_type` for what one trigger or action takes. What it does not list, the loop cannot reach.
 - When a name fits several, the answer has `choices`. Do not pick for the person.
 - `"*"` means all, on a trigger only. Say so to the person: it is every repository, those added later too.
 - With several accounts of one system, `connection` says which.

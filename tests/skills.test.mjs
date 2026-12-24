@@ -215,6 +215,9 @@ describe("the example loops", () => {
     assert.match(schemaProblems(changed((s) => { delete s.steps })).join(), /lacks steps/)
     assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{later.count}}" })).join(), /names no step/)
     assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{collect.total}}" })).join(), /collect returns no total/)
+    const wait = structuredClone(readExample("wait-then-act.json").spec)
+    wait.steps[0].next = { done: "end" }
+    assert.match(referenceProblems(wait).join(), /never ends done/)
     const edit = structuredClone(readExample("change-an-existing-loop.json"))
     edit.change.edits[1].find = "not there"
     assert.match(exampleProblems(edit).join(), /exactly once/)

@@ -18,7 +18,8 @@
       {
         "id": "review",
         "agent": "reviewer",
-        "task": "Review merge request {{trigger.merge_request.iid}} of acme/warehouse. Look for bugs and unclear names. In `summary` list what matters, most serious first. Set `risky` when it touches stock levels or money. Do not comment on it.",
+        "input": {"merge_request": "{{trigger.merge_request.iid}}", "title": "{{trigger.merge_request.title}}"},
+        "task": "Review the merge request of acme/warehouse given in `merge_request`. Look for bugs and unclear names. In `summary` list what matters, most serious first. Set `risky` when it touches stock levels or money. Do not comment on it.",
         "rights": ["gitlab:read"],
         "output": {"summary": "string", "risky": "boolean"}
       },
