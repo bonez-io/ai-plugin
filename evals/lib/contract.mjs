@@ -1,4 +1,4 @@
-// The public Bonez MCP tools (31) with their annotations, as the plugin's skills and the directories see them.
+// The public Bonez MCP tools including the four available to callers with an Inbox.
 // `readOnly: false` marks a write. The stub gateway lists exactly these; the graders use the write set.
 export const TOOLS = [
   ["search_system_model", true, false],
@@ -16,6 +16,7 @@ export const TOOLS = [
   ["create_loop", false, false],
   ["update_loop", false, true],
   ["run_loop", false, false],
+  ["run_loop_trial", false, false],
   ["cancel_loop_run", false, true],
   ["retire_loop", false, true],
   ["list_agents", true, false],
@@ -32,6 +33,10 @@ export const TOOLS = [
   ["save_skill", false, true],
   ["list_approvals", true, false],
   ["decide_approval", false, true],
+  ["list_inbox_items", true, false],
+  ["get_inbox_item", true, false],
+  ["create_inbox_item", false, false],
+  ["update_inbox_item", false, true],
 ].map(([name, readOnly, destructive]) => ({ name, readOnly, destructive }))
 
 export const PUBLIC_TOOL_NAMES = TOOLS.map((t) => t.name)

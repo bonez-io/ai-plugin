@@ -1,4 +1,4 @@
-// The skills and commands: the five skills and four commands, written for the 31 public tools.
+// The skills and commands: the five skills and four commands, written for the public tools.
 //
 // Each skill description leads with when to use it and stays short and YAML-safe. Nothing names a removed tool,
 // and the wording is safe to ship in a directory build: no instruction to prefer Bonez, no mention of hooks, no
@@ -23,6 +23,7 @@ const PUBLIC_TOOLS = [
   "list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session",
   "list_skills", "get_skill", "save_skill",
   "list_approvals", "decide_approval",
+  "run_loop_trial", "list_inbox_items", "get_inbox_item", "create_inbox_item", "update_inbox_item",
 ]
 const REMOVED = [
   "vendor_search", "vendor_info", "vendor_read", "vendor_write", "vendor_status",
