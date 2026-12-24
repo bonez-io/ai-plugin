@@ -449,7 +449,7 @@ To use Bonez in such a repository, an admin connects it to the organization. `BO
 
 Judgment for using the public tools well, written once in `skills/` and ported for each harness: when to recall
 what the team already saved, when to offer to save something new, how to search the System Model for prior art
-and owners, when to suggest a Bonez loop for recurring work, and how to pull the team's rules into a review.
+and owners, when to suggest a Bonez loop for recurring work, how to build, test and debug one, and how to pull the team's rules into a review.
 Each skill's description states the moment to use it in plain words, so the agent reaches for Bonez without
 being asked.
 

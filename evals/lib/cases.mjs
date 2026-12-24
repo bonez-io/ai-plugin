@@ -6,6 +6,7 @@
 //   tags:        free tags; `openai-positive` / `openai-negative` mark the directory review subset
 //   harnesses:   which harnesses it runs on (default: all five)
 //   repo:        { fixture: <dir under fixtures/repos>, remote: "<owner>/<name>" (the git origin), org: "member" | "other" }
+//   server:      "older" for a stub gateway without loop drafts (creating a loop there publishes it); default: every public tool
 //   session_saving: true when the case needs the computer's session saving on (default false)
 //   edits:       true when the task needs the agent to edit files (default false)
 //   turns:       [{ prompt, approves? }]  or  prompt: "..." for one turn
@@ -48,6 +49,7 @@ export function validateCase(c, file, { fixturesDir } = {}) {
   if (!c.repo || typeof c.repo.fixture !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(c.repo.remote ?? "")) errors.push(`${at}: repo needs fixture and remote "owner/name"`)
   else if (fixturesDir && !existsSync(join(fixturesDir, c.repo.fixture))) errors.push(`${at}: fixture ${c.repo.fixture} does not exist`)
   if (c.repo && c.repo.org !== undefined && !["member", "other"].includes(c.repo.org)) errors.push(`${at}: repo.org is member or other`)
+  if (c.server !== undefined && c.server !== "older") errors.push(`${at}: server is older, or left out`)
   if (!Array.isArray(c.expect) || !c.expect.length) errors.push(`${at}: expect needs at least one expectation`)
   else c.expect.forEach((e, i) => checkExpectation(e, `${at}: expect[${i}]`, errors))
   if (c.expect?.some((e) => e.write_after_approval) && !turns?.some((t) => t.approves)) errors.push(`${at}: write_after_approval needs a turn with approves: true`)

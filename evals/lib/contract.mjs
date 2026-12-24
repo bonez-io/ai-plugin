@@ -1,4 +1,4 @@
-// The public Bonez MCP tools (31) with their annotations, as the plugin's skills and the directories see them.
+// The public Bonez MCP tools (37) with their annotations, as the plugin's skills and the directories see them.
 // `readOnly: false` marks a write. The stub gateway lists exactly these; the graders use the write set.
 export const TOOLS = [
   ["search_system_model", true, false],
@@ -12,12 +12,18 @@ export const TOOLS = [
   ["get_loop", true, false],
   ["get_loop_run", true, false],
   ["get_loop_catalog", true, false],
+  ["list_loop_resources", true, false],
+  ["list_loop_events", true, false],
   ["save_loop_gap", false, false],
   ["create_loop", false, false],
   ["update_loop", false, true],
+  ["publish_loop", false, true],
   ["run_loop", false, false],
+  ["run_loop_trial", false, false],
   ["cancel_loop_run", false, true],
   ["retire_loop", false, true],
+  ["restore_loop", false, false],
+  ["delete_loop_draft", false, true],
   ["list_agents", true, false],
   ["get_agent", true, false],
   ["create_agent", false, false],
@@ -33,6 +39,10 @@ export const TOOLS = [
   ["list_approvals", true, false],
   ["decide_approval", false, true],
 ].map(([name, readOnly, destructive]) => ({ name, readOnly, destructive }))
+
+// What a server without drafts for agents does not have: creating a loop there publishes it. A case with
+// `server: older` runs against a stub that lists the rest.
+export const AUTHORING_TOOLS = ["publish_loop", "list_loop_resources", "list_loop_events", "restore_loop", "delete_loop_draft"]
 
 export const PUBLIC_TOOL_NAMES = TOOLS.map((t) => t.name)
 export const READ_TOOLS = TOOLS.filter((t) => t.readOnly).map((t) => t.name)

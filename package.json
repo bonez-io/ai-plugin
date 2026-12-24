@@ -20,6 +20,8 @@
     "bin/vendor/agent-import.bundle.mjs",
     "bin/bonez-session-sync.mjs",
     "skills/*/SKILL.md",
+    "skills/*/references/*.md",
+    "skills/*/examples/*.json",
     "commands/*.md",
     "LICENSE"
   ],

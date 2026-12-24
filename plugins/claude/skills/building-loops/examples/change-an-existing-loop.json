@@ -1,0 +1,67 @@
+{
+  "title": "Change an existing loop",
+  "asked": "Only look at merge requests into main, post to #reviews instead, mention missing tests, and open a ticket for the risky ones.",
+  "notes": [
+    "Edits name steps by id and change only what was asked. The rest, and what the loop is connected to, stays as it is.",
+    "All of them are applied or none is. `expected` is the `version` you read, so a change someone made since is not lost.",
+    "This saves a draft: the live loop runs unchanged until the draft is published."
+  ],
+  "spec": {
+    "name": "merge-request-review",
+    "title": "Merge request review",
+    "on": {
+      "event": "gitlab.merge_request.changed",
+      "config": {"actions": ["opened"]},
+      "resources": {"project": "acme/warehouse"}
+    },
+    "steps": [
+      {
+        "id": "review",
+        "agent": "reviewer",
+        "task": "Review merge request {{trigger.merge_request.iid}} of acme/warehouse. Look for bugs and unclear names. In `summary` list what matters, most serious first. Set `risky` when it touches stock levels or money. Do not comment on it.",
+        "rights": ["gitlab:read"],
+        "output": {"summary": "string", "risky": "boolean"}
+      },
+      {
+        "id": "post",
+        "action": "slack.message.send",
+        "resources": {"channel": "#warehouse"},
+        "input": {"text": "{{trigger.merge_request.title}}\n{{review.summary}}\n{{trigger.merge_request.url}}"}
+      }
+    ]
+  },
+  "change": {
+    "name": "merge-request-review",
+    "expected": "<the version get_loop returned>",
+    "edits": [
+      {
+        "op": "set",
+        "set": {
+          "on": {
+            "event": "gitlab.merge_request.changed",
+            "config": {"actions": ["opened"], "target_branches": ["main"]},
+            "resources": {"project": "acme/warehouse"}
+          }
+        }
+      },
+      {"op": "replace_text", "id": "review", "field": "task", "find": "Look for bugs and unclear names.", "with": "Look for bugs, unclear names and missing tests."},
+      {"op": "set_step", "id": "post", "set": {"resources": {"channel": "#reviews"}}},
+      {
+        "op": "add_step",
+        "after": "post",
+        "step": {
+          "id": "if-risky",
+          "if": {"value": "{{review.risky}}", "to": true},
+          "then": [
+            {
+              "id": "ticket",
+              "action": "linear.issue.create",
+              "resources": {"team": "WH"},
+              "input": {"title": "Risky change: {{trigger.merge_request.title}}", "description": "{{review.summary}}\n\n{{trigger.merge_request.url}}"}
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

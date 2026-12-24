@@ -1,0 +1,36 @@
+{
+  "title": "Approval before a write",
+  "asked": "Draft the release notes for a tag I give you, and publish the release once I have approved them.",
+  "notes": [
+    "The person approves the exact text that will be published: the approval's message shows it.",
+    "The write is an action after the approval. Were the right to publish in the agent's step, the approval would guard nothing.",
+    "With no `rejected` steps, a rejection ends the run and nothing is published. No answer in a day fails the run instead of publishing."
+  ],
+  "spec": {
+    "name": "release-with-approval",
+    "title": "Release with approval",
+    "on": {"manual": true, "input": {"tag": "string", "previous_tag": "string"}},
+    "steps": [
+      {
+        "id": "draft",
+        "agent": "reporter",
+        "task": "Write release notes for acme/storefront, tag {{trigger.tag}}. Read the pull requests merged since {{trigger.previous_tag}}. Group them under Added, Changed and Fixed, one line each with its number, in words a customer understands. Leave out internal refactoring. If a tag does not exist, say so in `notes` instead of guessing.",
+        "rights": ["github:read"],
+        "output": {"notes": "string"}
+      },
+      {
+        "id": "sign-off",
+        "approve": "Publish release {{trigger.tag}} of acme/storefront with these notes?\n\n{{draft.notes}}",
+        "ask": ["me"],
+        "timeout": "1d",
+        "on_timeout": "fail"
+      },
+      {
+        "id": "publish",
+        "action": "github.release.create",
+        "resources": {"repository": "acme/storefront"},
+        "input": {"tag_name": "{{trigger.tag}}", "name": "{{trigger.tag}}", "body": "{{draft.notes}}"}
+      }
+    ]
+  }
+}

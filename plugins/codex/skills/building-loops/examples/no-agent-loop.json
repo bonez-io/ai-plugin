@@ -1,0 +1,36 @@
+{
+  "title": "Several steps, no agent",
+  "asked": "When the nightly build fails on main, open an issue and post it to the team.",
+  "notes": [
+    "Each step's input comes from the event or from an earlier step, so nothing needs judgement.",
+    "The second action uses the first one's answer: the link of the issue just opened.",
+    "Filters on the trigger (which workflow, which branch, which result) do the deciding."
+  ],
+  "spec": {
+    "name": "nightly-build-failures",
+    "title": "Nightly build failures",
+    "on": {
+      "event": "github.workflow_run.changed",
+      "config": {"actions": ["completed"], "conclusions": ["failure", "timed_out"], "workflow_names": ["nightly"], "branches": ["main"]},
+      "resources": {"repository": "acme/payments-api"}
+    },
+    "steps": [
+      {
+        "id": "open",
+        "action": "github.issue.create",
+        "resources": {"repository": "acme/payments-api"},
+        "input": {
+          "title": "Nightly build failed at {{trigger.workflow_run.head_sha}}",
+          "body": "Run {{trigger.workflow_run.run_number}} ended with {{trigger.workflow_run.conclusion}}: {{trigger.workflow_run.url}}",
+          "labels": ["nightly"]
+        }
+      },
+      {
+        "id": "tell",
+        "action": "slack.message.send",
+        "resources": {"channel": "#payments"},
+        "input": {"text": "The nightly build failed. Issue: {{open.html_url}}"}
+      }
+    ]
+  }
+}

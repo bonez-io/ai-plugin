@@ -1,0 +1,57 @@
+{
+  "title": "Triage with branches",
+  "asked": "Look at each new ENG ticket: ask for details if it is too thin, and raise the urgent ones in Slack.",
+  "notes": [
+    "The agent decides and returns fields; the branches act on them. What the loop can write is visible in its steps, not hidden in a task.",
+    "`switch` takes the first case that holds. With no `else`, a ticket that matches nothing ends quietly.",
+    "Only `created`: with `updated` as well, the loop's own comment and edits would start it again."
+  ],
+  "spec": {
+    "name": "new-ticket-triage",
+    "title": "New ticket triage",
+    "on": {
+      "event": "linear.issue.changed",
+      "config": {"actions": ["created"]},
+      "when": {"value": "{{trigger.issue.team_key}}", "op": "equals", "to": "ENG"}
+    },
+    "steps": [
+      {
+        "id": "assess",
+        "agent": "triager",
+        "task": "Read the new Linear ticket {{trigger.issue.identifier}} and assess it. Set `verdict` to `needs_details` when a developer could not start on it (no steps, no expected result, no place), to `urgent` when customers are blocked or data is at risk, else to `normal`. Put in `note` the one question to ask, or the reason it is urgent, in at most two sentences. Do not change the ticket.",
+        "rights": ["linear:read", "graph:read"],
+        "output": {
+          "verdict": {"type": "string", "enum": ["needs_details", "urgent", "normal"]},
+          "note": "string"
+        }
+      },
+      {
+        "id": "route",
+        "switch": [
+          {
+            "when": {"value": "{{assess.verdict}}", "to": "needs_details"},
+            "steps": [
+              {
+                "id": "ask-author",
+                "action": "linear.comment.create",
+                "resources": {"team": "ENG"},
+                "input": {"issue_id": "{{trigger.issue.id}}", "body": "{{assess.note}}"}
+              }
+            ]
+          },
+          {
+            "when": {"value": "{{assess.verdict}}", "to": "urgent"},
+            "steps": [
+              {
+                "id": "raise",
+                "action": "slack.message.send",
+                "resources": {"channel": "#eng-urgent"},
+                "input": {"text": "{{trigger.issue.identifier}} looks urgent: {{assess.note}}\n{{trigger.issue.url}}"}
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

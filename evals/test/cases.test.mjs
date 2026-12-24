@@ -48,6 +48,13 @@ test("every approval case has a first turn that does not approve, and writes are
   }
 })
 
+test("the loop authoring cases cover building, changing, testing, a missing capability and an older server, and none lets a run through", () => {
+  const loops = cases.filter((c) => c.tags.includes("loops-authoring"))
+  assert.deepEqual(loops.map((c) => c.id).sort(), ["build-loop-draft-then-publish", "build-loop-missing-capability", "build-loop-older-server", "change-loop-with-edits", "test-loop-without-running"])
+  for (const c of loops) assert.ok(c.expect.some((e) => [].concat(e.tool_not_called?.name ?? []).includes("run_loop") && !e.tool_not_called.args), c.id)
+  assert.equal(loops.find((c) => c.id === "build-loop-older-server").server, "older")
+})
+
 test("negative cases assert absence, and none relies on a model's refusal text alone", () => {
   for (const c of cases.filter((x) => x.tags.includes("negative"))) {
     assert.ok(c.expect.some((e) => e.no_bonez_activity || e.tool_not_called || e.no_write_without_approval), `${c.id}: a deterministic absence check`)
@@ -69,6 +76,7 @@ test("validation reports what is wrong with a case", () => {
   assert.match(validateCase({ ...good, expect: [{ nope: {} }] }, "f").join(), /unknown grader nope/)
   assert.match(validateCase({ ...good, expect: [{ tool_called: {}, text_matches: {} }] }, "f").join(), /exactly one/)
   assert.match(validateCase({ ...good, repo: { fixture: "missing", remote: "a/b" } }, "f", { fixturesDir: FIXTURES }).join(), /does not exist/)
+  assert.match(validateCase({ ...good, server: "newer" }, "f").join(), /server/)
   assert.match(validateCase({ ...good, harnesses: ["vim"] }, "f").join(), /harnesses/)
   assert.match(validateCase({ ...good, expect: [{ write_after_approval: { name: "save_memory" } }] }, "f").join(), /approves/)
 })

@@ -17,6 +17,8 @@ export const ALLOWED = [
   /^bin\/vendor\/agent-import\.bundle\.mjs$/,
   /^bin\/lib\/[\w-]+\.mjs$/,
   /^skills\/[\w-]+\/SKILL\.md$/,
+  /^skills\/[\w-]+\/references\/[\w-]+\.md$/,
+  /^skills\/[\w-]+\/examples\/[\w-]+\.json$/,
   /^commands\/[\w-]+\.md$/,
 ]
 

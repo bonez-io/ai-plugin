@@ -1,0 +1,54 @@
+{
+  "title": "A loop that calls another loop",
+  "asked": "When a fatal error alert fires in Sentry, investigate it and post what you found. We want to reuse the investigation elsewhere.",
+  "notes": [
+    "The called loop (in `calls`) starts on `loop.called` and says what input it takes. Create and publish it first.",
+    "Split a loop only when more than one loop needs the part; otherwise keep the steps together."
+  ],
+  "calls": [
+    {
+      "name": "error-investigation",
+      "title": "Error investigation",
+      "on": {
+        "event": "loop.called",
+        "config": {
+          "input_schema": {
+            "type": "object",
+            "properties": {"issue_id": {"type": "string"}, "title": {"type": "string"}},
+            "required": ["issue_id", "title"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "steps": [
+        {
+          "id": "investigate",
+          "agent": "debugger",
+          "task": "Find the likely cause of Sentry issue {{trigger.issue_id}} ({{trigger.title}}). Read its latest events, then search the System Model for the code they name, recent changes to it and earlier incidents. In `summary` give the likely cause, the evidence with links and who knows that code, in at most 8 lines. Say plainly when the cause is not clear. Change nothing.",
+          "rights": ["sentry:read", "graph:read"],
+          "output": {"summary": "string"}
+        }
+      ]
+    }
+  ],
+  "spec": {
+    "name": "fatal-errors",
+    "title": "Fatal errors",
+    "on": {"event": "sentry.issue_alert.triggered", "config": {"levels": ["fatal"]}},
+    "steps": [
+      {
+        "id": "look-into-it",
+        "run_loop": "error-investigation",
+        "input": {"issue_id": "{{trigger.event.issue_id}}", "title": "{{trigger.event.title}}"},
+        "timeout": "1h",
+        "on_timeout": "fail"
+      },
+      {
+        "id": "report",
+        "action": "slack.message.send",
+        "resources": {"channel": "#incidents"},
+        "input": {"text": "{{trigger.event.title}}\n{{look-into-it.output.summary}}\n{{trigger.event.url}}"}
+      }
+    ]
+  }
+}

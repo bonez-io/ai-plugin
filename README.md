@@ -61,7 +61,7 @@ For your own server in Claude Code, add `--config bonez_url=https://your-server`
 
 ## What you get
 
-- **Skills** that tell the agent when Bonez helps: starting a task, remembering what you teach it, finding prior art and owners, suggesting loops for recurring work, reviewing code with your team's rules.
+- **Skills** that tell the agent when Bonez helps: starting a task, remembering what you teach it, finding prior art and owners, suggesting loops for recurring work, building and testing them, reviewing code with your team's rules.
 - **Commands** to recall, remember and manage loops by hand, and `setup` for sign-in and session saving.
 - **Hooks** (the full plugin): recall as you work, and saving your sessions to your team's Bonez when you turn that on. Secrets are removed on your computer first.
 

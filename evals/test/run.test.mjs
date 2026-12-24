@@ -120,7 +120,7 @@ test("--regrade grades saved runs again without a model", () => {
 
 test("--check, --list and a bad option", () => {
   const run = (...a) => spawnSync(process.execPath, [join(EVALS_DIR, "run.mjs"), ...a], { encoding: "utf8" })
-  assert.match(run("--check").stdout, /12 cases ok/)
+  assert.match(run("--check").stdout, /17 cases ok/)
   assert.match(run("--list").stdout, /recall-first-turn/)
   assert.equal(run("--nope").status, 2)
   assert.equal(run("--case", "nonexistent").status, 2)

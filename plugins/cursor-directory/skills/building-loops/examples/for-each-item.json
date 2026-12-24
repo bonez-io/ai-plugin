@@ -1,0 +1,48 @@
+{
+  "title": "The same steps for each item of a list",
+  "asked": "Once a week, go over the open pull requests nobody has touched and ask their authors what is happening.",
+  "notes": [
+    "A read action makes the list, so the list is exact; the agent judges one item at a time.",
+    "The same pull request is there again next week: the agent looks for the loop's earlier comment before it asks for another.",
+    "`limit` and `concurrency` bound what one run does."
+  ],
+  "spec": {
+    "name": "quiet-pull-requests",
+    "title": "Quiet pull requests",
+    "on": {"schedule": "0 10 * * 2", "timezone": "America/New_York"},
+    "steps": [
+      {
+        "id": "open",
+        "action": "github.pull_request.list",
+        "resources": {"repository": "acme/storefront"},
+        "input": {"state": "open", "sort": "updated", "direction": "asc", "limit": 20}
+      },
+      {
+        "id": "each",
+        "for_each": "{{open.items}}",
+        "concurrency": 3,
+        "steps": [
+          {
+            "id": "judge",
+            "agent": "reviewer",
+            "task": "Look at pull request {{item.number}} of acme/storefront. Set `ask` to true only when all hold: it is not a draft, nothing happened on it for 7 days, and no comment starting with \"Still going?\" was made in the last 14 days. In `question` write one friendly sentence to its author about what it seems to be waiting for. Do not comment yourself.",
+            "rights": ["github:read"],
+            "output": {"ask": "boolean", "question": "string"}
+          },
+          {
+            "id": "needs-asking",
+            "if": {"value": "{{judge.ask}}", "to": true},
+            "then": [
+              {
+                "id": "comment",
+                "action": "github.comment.create",
+                "resources": {"repository": "acme/storefront"},
+                "input": {"issue_number": "{{item.number}}", "body": "Still going? {{judge.question}}"}
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

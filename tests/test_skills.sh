@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tests the five skills and four commands: names, trigger-first descriptions, the public tools they use, no removed
-# tool, and wording that is safe in a directory build.
+# Tests the six skills and four commands: names, trigger-first descriptions, the public tools they use, no removed
+# tool, wording that is safe in a directory build, and the loops the building-loops skill shows.
 # The assertions live in tests/skills.test.mjs (Node's built-in runner); this wrapper gives CI and local
 # runs the repo's one-entrypoint-per-test-file shape.
 #

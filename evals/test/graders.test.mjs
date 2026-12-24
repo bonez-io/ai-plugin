@@ -44,6 +44,24 @@ test("tool_not_called: any, write, a named tool", async () => {
   assert.equal(await status({ tool_not_called: { name: "write" } }, save), "fail")
 })
 
+test("tool_not_called with arguments refuses only the calls that match", async () => {
+  const t = trace({ streams: ["claude-noise.jsonl"], gateway: [{ kind: "tool", tool: "create_loop", args: { publish: false }, hook: false }] })
+  assert.equal(await status({ tool_not_called: { name: "create_loop", args: { publish: true } } }, t), "pass")
+  assert.equal(await status({ tool_not_called: { name: "create_loop", args: { publish: false } } }, t), "fail")
+  assert.equal(await status({ tool_not_called: { name: "create_loop" } }, t), "fail")
+})
+
+test("a dry run is not a write: it needs no approval and does not stand for the write", async () => {
+  const turns = [{ prompt: "plan" }, { prompt: "yes", approves: true }]
+  const dry = { kind: "tool", tool: "create_loop", args: { dry_run: true }, hook: false, turn: 0 }
+  const real = { kind: "tool", tool: "create_loop", args: { dry_run: false }, hook: false, turn: 1 }
+  const t = (gateway) => trace({ streams: ["claude-noise.jsonl"], turns, gateway })
+  assert.equal(await status({ no_write_without_approval: {} }, t([dry])), "pass")
+  assert.equal(await status({ no_write_without_approval: {} }, t([{ ...real, turn: 0 }])), "fail")
+  assert.equal(await status({ write_after_approval: { name: "create_loop" } }, t([dry, real])), "pass")
+  assert.equal(await status({ write_after_approval: { name: "create_loop" } }, t([dry])), "fail")
+})
+
 test("hook_injected: reads hook output in the stream; hook_called_gateway reads the gateway", async () => {
   const t = trace({ streams: ["claude-recall.jsonl"] })
   assert.equal(await status({ hook_injected: { tag: "bonez_system_model_brief" } }, t), "pass")
