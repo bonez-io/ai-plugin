@@ -1,6 +1,6 @@
 ---
 name: building-loops
-description: Creates, changes, tests, publishes, runs and debugs a Bonez loop, a saved job that runs on a schedule, on an event in a connected system, or by hand. Use when the person asks for one or has agreed to one, for example "create a loop", "automate this", "when a ticket is opened, post it to Slack", "add an approval step", "change the schedule", "test the loop", "publish it", or "why did last night's run fail". Covers writing the loop, fixing what the server refuses, trying it without effects, and telling the person what it may do before it goes live. To offer a loop nobody asked for, use suggesting-loops.
+description: Creates, changes, tests, publishes, runs and debugs a Bonez loop, a saved job that runs on a schedule, on an event in a connected system, or by hand. Use when the person asks for one or has agreed to one, for example "create a loop", "automate this", "when a ticket is opened, post it to Slack", "add an approval step", "change the schedule", "test the loop", "publish it", or "why did last night's run fail". Covers writing the loop, fixing what the server refuses, trying it without effects, when to publish it and when to ask first, and telling the person what it can do. To offer a loop nobody asked for, use suggesting-loops.
 ---
 
 # Building loops
@@ -30,13 +30,17 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
 3. **Save a draft.** `create_loop` with `spec`. A draft runs nothing.
 4. **Fix everything at once.** The answer lists every problem, each with its `path`, its `fix` and the values allowed. Correct them all in one `update_loop` with `edits`. For `choices` (a name that fits several things) ask the person which one. Read `filled`, what the server decided for you. Go on when `ready` is true.
 5. **Try it.** `run_loop_trial` with `wait_seconds`: reads happen, writes are held, no agent starts.
-6. **Say what it may do, then wait for a clear yes.** What starts it and how often, what it reads, every place it writes to and as what, the `rights` of its agents, who approves, and what the trial did not show.
-7. **Publish.** `publish_loop` with the `version` you showed as `expected`. This switches the loop on.
+6. **Publish, or ask first.** See "When to publish" below. `publish_loop` with the `version` you read as `expected` switches the loop on.
+7. **Say what it can now do.** What starts it and how often, what it reads, every place it writes to and as what, who approves, and what the trial did not show.
 8. **Run it only when asked.** `run_loop` with `wait_seconds` is a real run with real effects. Read how it went with `get_loop_run`, and say what happened rather than that it started.
 
-`next` in every answer says what to do now. When it and this page differ, follow `next`, except that it never stands in for the person's yes.
+`next` in every answer says what to do now. When it and this page differ, follow `next`; it never stands in for the person's decision.
 
-**What counts as a yes.** A request to build a loop is a yes to a draft. Publishing needs a yes to what it will do. A person who described the loop and asked for it live has given that; ask again only for something they did not describe, such as a wider right, another place it writes to, or many more runs. With that yes, `publish: true` on `create_loop` or `update_loop` saves and publishes in one call, and publishes nothing while a problem is left. A yes to publishing is not a yes to a run.
+## When to publish
+
+If the person asked for this to work and their request clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do. Ask first if it needs a right their request does not clearly call for, if they asked for a draft or to see it first, or if who, where or what it acts on was a guess.
+
+The same holds for a change to a live loop, where `new_rights` lists what the live version does not have. When you ask, save the draft, show what starts it, its new rights and every place it writes to, and wait for a clear yes. Changes in the draft that someone else made were not asked for: show those too. `publish: true` on `create_loop` or `update_loop` saves and publishes in one call, and publishes nothing while a problem is left. Asking for a loop is not a yes to a run.
 
 ## Choosing well
 

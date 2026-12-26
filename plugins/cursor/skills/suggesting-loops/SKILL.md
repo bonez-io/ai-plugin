@@ -21,7 +21,7 @@ A loop is a saved job that Bonez runs by itself: on a schedule, when something h
 
 ## After a yes
 
-Nothing is created on silence. A yes to the offer is a yes to building a draft of it, never to switching it on: follow the `building-loops` skill, which writes it, tries it, says what it may do, and publishes only on a yes to that. An answer that changes the plan is a new plan: say it back first.
+Nothing is created on silence. A yes to the offer asks for the loop you offered, no more: follow the `building-loops` skill, which writes it, tries it, and asks first about any right the offer did not clearly call for. An answer that changes the plan is a new plan: say it back first.
 
 On a server where creating a loop switches it on at once (it has no `publish_loop` tool), the yes to the whole plan comes before `create_loop`: its name, what starts it and how often, what it reads, where it writes, and that it is shared with the organization.
 

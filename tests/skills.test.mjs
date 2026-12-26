@@ -154,15 +154,19 @@ describe("the skill set", () => {
     assert.match(text, /Once per idea per session/)
     assert.match(text, /`paused`/)
     assert.match(text, /follow the `building-loops` skill/)
-    assert.match(text, /publishes only on a yes to that/)
+    assert.match(text, /A yes to the offer asks for the loop you offered, no more/)
+    assert.match(text, /asks first about any right the offer did not clearly call for/)
     assert.doesNotMatch(text, /`create_agent`|dry run|flow_version/, "building lives in building-loops")
   })
 
-  test("building-loops keeps draft, publish and run apart, with a yes before each effect, and works without the new tools", () => {
+  test("building-loops publishes what was asked for, asks first about the rest, and works without the new tools", () => {
     const text = skillText("building-loops")
     assert.match(text, /A draft runs nothing/)
-    assert.match(text, /wait for a clear yes/)
-    assert.match(text, /A yes to publishing is not a yes to a run/)
+    // The rule is the server's own sentence, the one its answers give in `next`; its test suite compares them.
+    assert.match(text, /clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do/)
+    assert.match(text, /Ask first if it needs a right .*asked for a draft or to see it first, or if who, where or what it acts on was a guess/)
+    assert.match(text, /When you ask, save the draft.* wait for a clear yes/)
+    assert.match(text, /Asking for a loop is not a yes to a run/)
     assert.match(text, /Without it the server is an older one/)
     const older = read("skills", "building-loops", "references", "older-servers.md")
     assert.match(older, /publish at once and switch the loop on/)

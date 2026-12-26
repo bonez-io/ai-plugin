@@ -2,7 +2,7 @@
 
 1. **Read it**: `get_loop` gives the loop in the simple form and its `version`. `showing` says whether you see the live loop or a draft with unpublished changes.
 2. **Change only what was asked**: `update_loop` with `name`, `expected` (that `version`) and `edits`. All edits apply or none do. The result is a draft; the live loop runs on unchanged.
-3. **Fix `problems`, try it, show the person `changes`** and any new `rights`, and publish on a yes, as for a new loop.
+3. **Fix `problems` and try it, then publish or ask first**, as for a new loop ("When to publish" in the skill). Tell the person the `changes` and any `new_rights`.
 
 ```json
 {"name": "merge-request-review", "expected": "<version>", "edits": [
