@@ -35,7 +35,7 @@ One source tree, seven generated packages. Folders and ids named `cursor` are fo
 | `bin/` | the shared code: hook helpers, sign-in, session saving |
 | `opencode/` | the OpenCode plugin (an npm package) |
 | `assets/`, `LICENSE`, `package.json` | icons, licence, and **the one version**, stamped into every manifest |
-| `scripts/plugin/` | what differs per harness: `meta.json` (name, description, links, sign-in client), `public-tools.json` (37 public tools plus four for callers with an Inbox, and which Codex asks about), `codex/` and `cursor/` hook wiring and templates, `openai/metadata.json` (the OpenAI listing and review cases) |
+| `scripts/plugin/` | what differs per harness: `meta.json` (name, description, links, sign-in client), `public-tools.json` (36 public tools plus four for callers with an Inbox, and which Codex asks about), `codex/` and `cursor/` hook wiring and templates, `openai/metadata.json` (the OpenAI listing and review cases) |
 
 `node scripts/build-plugins.mjs` writes:
 

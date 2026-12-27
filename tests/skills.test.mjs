@@ -21,7 +21,7 @@ const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
 const PUBLIC_TOOLS = [
   "search_system_model", "get_system_model_record", "query_system_model", "get_system_model_schema",
   "recall_memories", "save_memory", "close_memory",
-  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "list_loop_resources", "list_loop_events", "save_loop_gap", "create_loop", "update_loop", "publish_loop",
+  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "list_loop_resources", "list_loop_events", "create_loop", "update_loop", "publish_loop",
   "run_loop", "run_loop_trial", "cancel_loop_run", "retire_loop", "restore_loop", "delete_loop_draft",
   "list_agents", "get_agent", "create_agent", "update_agent",
   "list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session",
@@ -41,7 +41,7 @@ const SKILLS = {
   "remembering": ["save_memory", "close_memory"],
   "finding-prior-art-and-owners": ["search_system_model", "get_system_model_record", "get_system_model_schema", "query_system_model"],
   "suggesting-loops": ["list_loops", "get_loop_catalog", "create_loop", "run_loop", "list_approvals", "decide_approval"],
-  "building-loops": ["list_loops", "list_agents", "get_loop_catalog", "list_loop_resources", "create_loop", "update_loop", "publish_loop", "run_loop_trial", "run_loop", "get_loop_run", "save_loop_gap"],
+  "building-loops": ["list_loops", "list_agents", "get_loop_catalog", "list_loop_resources", "create_loop", "update_loop", "publish_loop", "run_loop_trial", "run_loop", "get_loop_run"],
   "reviewing-with-team-rules": ["recall_memories"],
 }
 // Each description names the moments to reach for the skill, in the person's own words.

@@ -13,7 +13,6 @@
     { "name": "get_loop_catalog", "readOnly": true, "destructive": false, "openWorld": false },
     { "name": "list_loop_resources", "readOnly": true, "destructive": false, "openWorld": false },
     { "name": "list_loop_events", "readOnly": true, "destructive": false, "openWorld": false },
-    { "name": "save_loop_gap", "readOnly": false, "destructive": false, "openWorld": false },
     { "name": "create_loop", "readOnly": false, "destructive": false, "openWorld": false },
     { "name": "update_loop", "readOnly": false, "destructive": true, "openWorld": false },
     { "name": "publish_loop", "readOnly": false, "destructive": true, "openWorld": false },

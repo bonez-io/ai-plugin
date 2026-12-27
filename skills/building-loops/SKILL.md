@@ -52,7 +52,7 @@ The same holds for a change to a live loop, where `new_rights` lists what the li
 
 ## When something is missing
 
-If no operation, right or step does a part of the request, do not build a stand-in: no agent told to poll or wait, no operation that is only close. Say which part is not possible and offer the loop without it. Also offer to send the missing part to the Bonez team as a request; only after a yes, send it with `save_loop_gap`, in the person's words. An unconnected system is different: an admin connects it, then the loop works.
+If no operation, right or step does a part of the request, do not build a stand-in: no agent told to poll or wait, no operation that is only close. Say which part is not possible and offer the loop without it. An unconnected system is different: an admin connects it, then the loop works.
 
 ## More, when you need it
 
