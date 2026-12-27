@@ -1,0 +1,41 @@
+{
+  "title": "Wait for something, act when it does not come",
+  "asked": "If a pull request that is ready has no review after a day, remind people on it.",
+  "notes": [
+    "A wait step costs nothing while it waits. An agent told to sleep or to keep checking is never the way.",
+    "`on_timeout: continue` makes the time running out a way on; `next` says where each outcome goes.",
+    "`match` says which event ends the wait: a review of the pull request this run is about, not of another."
+  ],
+  "spec": {
+    "name": "review-reminder",
+    "title": "Review reminder",
+    "on": [{
+      "event": "github.pull_request.changed",
+      "config": {"actions": ["ready_for_review"]},
+      "resources": {"repository": "acme/storefront"}
+    }],
+    "steps": [
+      {
+        "id": "review",
+        "wait": {
+          "event": "github.review.changed",
+          "config": {"actions": ["submitted"]},
+          "resources": {"repository": "acme/storefront"},
+          "match": {"pull_request.number": "{{trigger.pull_request.number}}"},
+          "timeout": "1d",
+          "on_timeout": "continue"
+        },
+        "next": {"arrived": "end", "timed_out": "remind"}
+      },
+      {
+        "id": "remind",
+        "action": "github.comment.create",
+        "resources": {"repository": "acme/storefront"},
+        "input": {
+          "issue_number": "{{trigger.pull_request.number}}",
+          "body": "@{{trigger.pull_request.author_login}} this has been ready for a day with no review. Is there someone you can ask?"
+        }
+      }
+    ]
+  }
+}

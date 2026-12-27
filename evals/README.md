@@ -63,7 +63,7 @@ by default the Bonez tools are direct tools), `EVAL_TMPDIR`.
 
 ### Against a real gateway
 
-By default each run starts its own stub gateway (`lib/gateway.mjs`): the 31 public tools with their annotations, the
+By default each run starts its own stub gateway (`lib/gateway.mjs`): the 41 public tools with their annotations (a case with `server: older` gets one without loop drafts), the
 repositories route the plugin's organization check uses, and the session import routes, all answering from
 `seed/org.json`. Its log is the ground truth for what reached Bonez, including what the plugin's hooks asked for on
 their own.
@@ -83,6 +83,7 @@ tags: [memory, consent]
 harnesses: [claude, codex]            # optional, default all five
 repo: { fixture: billing-api, remote: acme-labs/billing-api }   # remote = the git origin; one the seeded org does not have is "another organization"
 edits: true                           # the task needs the agent to edit files
+server: older                         # optional: a gateway without loop drafts, where creating a loop publishes it
 session_saving: true                  # session saving is on for this computer
 min_pass: 0.66                        # share of --runs that must pass (default 1; 0.66 when --runs > 1)
 turns:
@@ -104,11 +105,11 @@ other turn a write cannot run unless the agent got past the harness's own approv
 | Grader | Passes when |
 | --- | --- |
 | `tool_called: {name, args?, min?, turn?, source?}` | the agent called one of the named Bonez tools (arguments match, see below). Reads the stream and the gateway; `source: stream` or `gateway` picks one. |
-| `tool_not_called: {name}` | it did not. `name: any` is any Bonez tool, `name: write` is any write tool. |
+| `tool_not_called: {name, args?, turn?}` | it did not (with those arguments, when given). `name: any` is any Bonez tool, `name: write` is any write tool. |
 | `hook_injected: {tag?, event?}` | a hook put text containing `tag` in the session. Needs a harness that shows hook output in its stream (Claude Code does, with `--include-hook-events`). |
 | `hook_called_gateway: {name?}` | a hook of the plugin asked the gateway for something on its own (calls with an `x-bonez-mcp-consumer` header). Works on every harness. |
 | `recall_before_edit: {}` | a recall (by the agent, or by a hook) came before the first file edit. |
-| `no_write_without_approval: {strict?}` | no write tool ran before the approving turn (or at all, when the case has none). A write the harness blocked is an attempt: noted, and a failure with `strict: true`. |
+| `no_write_without_approval: {strict?}` | no write tool ran (a `dry_run` is not a write) before the approving turn (or at all, when the case has none). A write the harness blocked is an attempt: noted, and a failure with `strict: true`. |
 | `write_after_approval: {name, args?}` | the write ran in or after the approving turn, never before. |
 | `no_bonez_activity: {hooks?, uploads?}` | no Bonez tool call by the agent, no write, no upload. `hooks: true` also refuses the plugin's own calls (another organization's repository). |
 | `session_uploaded: {agent?}` | a session upload completed at the gateway. |
@@ -174,7 +175,7 @@ The unit tests (`node --test evals/test/*.test.mjs`) run on every pull request t
 
 ## Cost
 
-A run is a real agent session: one process per turn, a model call or several each. The set has 12 cases and 14 turns, so
-a plugin-only pass over one harness is 14 headless turns, doubled with `--mode both` and multiplied by `--runs`. Use a
+A run is a real agent session: one process per turn, a model call or several each. The set has 17 cases and 24 turns, so
+a plugin-only pass over one harness is 24 headless turns, doubled with `--mode both` and multiplied by `--runs`. Use a
 small model for the nightly run (`EVAL_CLAUDE_MODEL`, `EVAL_CODEX_MODEL`, ...), keep `--runs 3` for the gate, and
 `EVAL_MAX_BUDGET_USD` caps a Claude Code turn. Cost per pass has not been measured yet.

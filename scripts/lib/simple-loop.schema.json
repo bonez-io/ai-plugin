@@ -1,0 +1,239 @@
+{
+ "generated": "scripts/loop-schema.mjs --write",
+ "sha256": "9ac5fd4e217e82333e71c9a20eb207654cc45ff5b8156db2a88e471a4c33c367",
+ "schema": {
+  "type": "object",
+  "description": "A loop. Steps run in order; each has exactly one of agent, action, if, switch, classify, approve, wait, for_each, run_loop. A reference reads an earlier value: {{step.field}}, {{trigger.field}} (the event). Alone it keeps its type; inside words it is text. A condition is {\"value\": \"{{step.field}}\", \"op\": \"equals\", \"to\": true} or {\"all\": [...]}; ops: equals, not_equals, in, truthy, falsy, exists, not_in, contains, not_contains, contains_any, contains_all, starts_with, ends_with, gt, gte, lt, lte, empty, not_empty, not_exists. Example: {\"name\":\"review-to-chat\",\"on\":[{\"event\":\"github.pull_request.changed\",\"config\":{\"actions\":[\"opened\"]}}],\"steps\":[{\"id\":\"review\",\"agent\":\"reviewer\",\"task\":\"Review this pull request.\",\"rights\":[\"github:pr:read\"],\"output\":{\"summary\":\"string\",\"risky\":\"boolean\"}},{\"if\":{\"value\":\"{{review.risky}}\",\"op\":\"equals\",\"to\":true},\"then\":[{\"action\":\"slack.message.send\",\"resources\":{\"channel\":\"#reviews\"},\"input\":{\"text\":\"Risky: {{review.summary}}\"}}]}]} The full form (flow_version v2alpha1, nodes, edges) is accepted too.",
+  "properties": {
+   "name": {
+    "type": "string",
+    "description": "The loop's id: lowercase words with hyphens."
+   },
+   "title": {
+    "type": "string",
+    "description": "Its name for people."
+   },
+   "description": {
+    "type": "string",
+    "description": "What it does."
+   },
+   "on": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "event": {
+       "type": "string",
+       "description": "A trigger operation from the catalog."
+      },
+      "config": {
+       "type": "object",
+       "description": "Its filters: {\"actions\": [\"opened\"]}."
+      },
+      "resources": {
+       "type": "object",
+       "description": "What it watches: {\"repository\": \"acme/api\"}. Default: all."
+      },
+      "when": {
+       "type": "object",
+       "description": "Condition on {{trigger.x}}."
+      },
+      "schedule": {
+       "type": "string",
+       "description": "Cron: \"0 9 * * 1-5\"."
+      },
+      "timezone": {
+       "type": "string",
+       "description": "With schedule: \"Europe/London\"."
+      },
+      "manual": {
+       "type": "boolean",
+       "description": "true: a person starts it."
+      },
+      "input": {
+       "type": "object",
+       "description": "What a manual start is given: {field: type}."
+      }
+     }
+    },
+    "description": "What starts it: event, schedule or manual."
+   },
+   "steps": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "Short name later steps read it by."
+      },
+      "agent": {
+       "type": "string",
+       "description": "An agent's handle."
+      },
+      "task": {
+       "type": "string",
+       "description": "What to do, in fixed words. Values go in input."
+      },
+      "rights": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "What the agent may use: [\"github:pr:read\"]. The catalog's agent_rights lists them."
+      },
+      "extensions": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "Tools of the org's own extensions, also under agent_rights: [{\"ref\": \"acme-docs\", \"tools\": [\"search\"]}]."
+      },
+      "output": {
+       "type": "object",
+       "description": "What the agent returns, {field: type}: string, number, integer, boolean, \"string[]\", \"string?\" (optional), [\"low\", \"high\"], {nested}. Default {\"summary\": \"string\"}."
+      },
+      "action": {
+       "type": "string",
+       "description": "An action operation from the catalog: \"slack.message.send\"."
+      },
+      "input": {
+       "type": "object",
+       "description": "The operation's input fields, or values for the agent (default: the event)."
+      },
+      "resources": {
+       "type": "object",
+       "description": "What the action works on: {\"channel\": \"#ops\"}. Default: where the event is from."
+      },
+      "if": {
+       "type": "object",
+       "description": "Condition."
+      },
+      "then": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "Steps when it holds."
+      },
+      "else": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "Steps when it does not."
+      },
+      "switch": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "First that holds wins: [{\"when\": condition, \"steps\": [...]}]; `else` otherwise."
+      },
+      "classify": {
+       "type": "string",
+       "description": "A question a model answers with one label."
+      },
+      "labels": {
+       "type": "object",
+       "description": "{label: when it applies}."
+      },
+      "cases": {
+       "type": "object",
+       "description": "{label: [steps]}."
+      },
+      "approve": {
+       "type": "string",
+       "description": "A question a person answers before the run goes on."
+      },
+      "ask": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "Who: \"me\", an email, a user id, \"team:<key>\"."
+      },
+      "rejected": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "Steps after a no; then the run ends."
+      },
+      "wait": {
+       "type": "object",
+       "description": "{\"for\": \"2d\"}; {\"event\": operation, \"config\": {}, \"match\": {\"check_run.head_sha\": \"{{...}}\"}}; or {\"check\": operation that reads, \"input\": {}, \"until\": condition on {{result.x}}, \"every\": \"1m\"}. The last two take timeout and on_timeout."
+      },
+      "for_each": {
+       "type": "string",
+       "description": "A list: \"{{search.items}}\"."
+      },
+      "steps": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "description": "for_each: steps for each item, {{item.x}}."
+      },
+      "concurrency": {
+       "type": "integer",
+       "description": "for_each: how many at once."
+      },
+      "run_loop": {
+       "type": "string",
+       "description": "Another loop's name."
+      },
+      "timeout": {
+       "type": "string",
+       "description": "approve, run_loop: \"4h\", \"2d\"."
+      },
+      "on_timeout": {
+       "type": "string",
+       "enum": [
+        "stop",
+        "continue"
+       ]
+      },
+      "on_failure": {
+       "type": "string",
+       "enum": [
+        "stop",
+        "continue"
+       ]
+      },
+      "next": {
+       "type": "object",
+       "description": "Only to leave the order: {outcome: step id or \"end\"}, {\"done\": \"end\"}."
+      }
+     }
+    }
+   },
+   "subject": {
+    "type": "string",
+    "description": "One live run per this. Default: from the event."
+   },
+   "limits": {
+    "type": "object",
+    "description": "{max_cost_usd, max_concurrent_runs, timeout_seconds, ...}."
+   },
+   "environment": {
+    "type": "string",
+    "description": "Environment the agents run in."
+   },
+   "secrets": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Names of org secrets the agents may use."
+   },
+   "output": {
+    "type": "object",
+    "description": "What it returns: {field: \"{{step.x}}\"}."
+   }
+  },
+  "required": [
+   "name"
+  ]
+ }
+}

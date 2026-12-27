@@ -1,0 +1,56 @@
+{
+  "title": "Classify and route",
+  "asked": "Sort new support requests in Jira: bugs go to the engineers' repository, billing to the finance channel.",
+  "notes": [
+    "Picking one of a few names is a classify step: it reads its input, changes nothing and costs less than an agent.",
+    "Each label's criteria is what the model goes by, so say what belongs and what does not.",
+    "An `uncertain` case gives the doubtful ones to a person instead of guessing."
+  ],
+  "spec": {
+    "name": "support-request-routing",
+    "title": "Support request routing",
+    "on": [{
+      "event": "jira.issue.changed",
+      "config": {"actions": ["created"]},
+      "resources": {"project": "SUPPORT"}
+    }],
+    "steps": [
+      {
+        "id": "kind",
+        "classify": "What is this support request about?",
+        "input": {"summary": "{{trigger.issue.summary}}", "type": "{{trigger.issue.issue_type}}"},
+        "labels": {
+          "bug": "Something that used to work or should work does not: errors, wrong results, crashes.",
+          "billing": "Invoices, charges, refunds, plans or payment methods. Not errors on the payment page.",
+          "question": "The person asks how to do something and nothing is broken."
+        },
+        "cases": {
+          "bug": [
+            {
+              "id": "open-bug",
+              "action": "github.issue.create",
+              "resources": {"repository": "acme/storefront"},
+              "input": {"title": "{{trigger.issue.summary}}", "body": "From support request {{trigger.issue.url}}", "labels": ["from-support"]}
+            }
+          ],
+          "billing": [
+            {
+              "id": "tell-finance",
+              "action": "slack.message.send",
+              "resources": {"channel": "#finance-requests"},
+              "input": {"text": "Billing request {{trigger.issue.key}}: {{trigger.issue.summary}}\n{{trigger.issue.url}}"}
+            }
+          ],
+          "uncertain": [
+            {
+              "id": "ask-support",
+              "action": "slack.message.send",
+              "resources": {"channel": "#support-leads"},
+              "input": {"text": "Please sort {{trigger.issue.key}} by hand: {{trigger.issue.summary}}\n{{trigger.issue.url}}"}
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

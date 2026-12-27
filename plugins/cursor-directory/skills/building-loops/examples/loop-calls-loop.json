@@ -1,0 +1,52 @@
+{
+  "title": "A loop that calls another loop",
+  "asked": "When a fatal error alert fires in Sentry, open an issue and have it investigated. Other loops should be able to use the investigation too.",
+  "notes": [
+    "The called loop (in `calls`) starts on `loop.called` and says what input it takes. Create and publish it first.",
+    "The called loop writes its findings where it was told to. The caller can branch on how it ended (`{{investigate.outcome}}`), but cannot read single fields of what it returns.",
+    "Split a loop only when more than one loop needs the part; otherwise keep the steps together."
+  ],
+  "calls": [
+    {
+      "name": "error-investigation",
+      "title": "Error investigation",
+      "on": [{"event": "loop.called", "input": {"error_id": "string", "title": "string", "issue_number": "integer"}}],
+      "steps": [
+        {
+          "id": "look",
+          "agent": "debugger",
+          "input": {"error_id": "{{trigger.error_id}}", "title": "{{trigger.title}}"},
+          "task": "Find the likely cause of the Sentry issue given in `error_id`. Read its latest events, then search the System Model for the code they name, recent changes to it and earlier incidents. In `findings` give the likely cause, the evidence with links and who knows that code, in at most 8 lines. Say plainly when the cause is not clear. Change nothing.",
+          "rights": ["sentry:read", "graph:read"],
+          "output": {"findings": "string"}
+        },
+        {
+          "id": "write-down",
+          "action": "github.comment.create",
+          "resources": {"repository": "acme/storefront"},
+          "input": {"issue_number": "{{trigger.issue_number}}", "body": "{{look.findings}}"}
+        }
+      ]
+    }
+  ],
+  "spec": {
+    "name": "fatal-errors",
+    "title": "Fatal errors",
+    "on": [{"event": "sentry.issue_alert.triggered", "config": {"levels": ["fatal"]}}],
+    "steps": [
+      {
+        "id": "open",
+        "action": "github.issue.create",
+        "resources": {"repository": "acme/storefront"},
+        "input": {"title": "Fatal: {{trigger.event.title}}", "body": "{{trigger.event.url}}", "labels": ["incident"]}
+      },
+      {
+        "id": "investigate",
+        "run_loop": "error-investigation",
+        "input": {"error_id": "{{trigger.event.issue_id}}", "title": "{{trigger.event.title}}", "issue_number": "{{open.number}}"},
+        "timeout": "1h",
+        "on_timeout": "stop"
+      }
+    ]
+  }
+}

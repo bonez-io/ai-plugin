@@ -56,6 +56,52 @@
       "summary": "Owns src/billing/pdf.py and the invoice rendering pipeline."
     }
   ],
-  "loops": [],
+  "loops": [
+    {
+      "name": "overdue-invoices-digest",
+      "title": "Overdue invoices digest",
+      "state": "active",
+      "url": "https://app.example.com/loops/overdue-invoices-digest",
+      "version": "v-7c1e",
+      "spec": {
+        "name": "overdue-invoices-digest",
+        "title": "Overdue invoices digest",
+        "on": [{ "schedule": "0 8 * * 1-5", "timezone": "Europe/London" }],
+        "steps": [
+          { "id": "collect", "agent": "reporter", "task": "List the tickets labelled overdue-invoice in the Linear team FIN that are still open. In `summary` give one line per ticket with its link, or say there are none. Change nothing.", "rights": ["linear:read"], "output": { "summary": "string" } },
+          { "id": "post", "action": "slack.message.send", "resources": { "channel": "#finance" }, "input": { "text": "{{collect.summary}}" } }
+        ]
+      }
+    }
+  ],
+  "agents": [
+    { "handle": "reporter", "display_name": "Reporter", "description": "Collects facts and writes short briefs.", "version": 1 },
+    { "handle": "reviewer", "display_name": "Reviewer", "description": "Reviews pull requests.", "version": 1 }
+  ],
+  "loop_catalog": {
+    "triggers": [
+      { "operation_type": "schedule.cron", "title": "On a schedule", "config": ["cron", "timezone"] },
+      { "operation_type": "github.pull_request.changed", "title": "A pull request changed", "config": ["actions", "base_refs", "labels"], "resources": ["repository"], "fields": ["pull_request.number", "pull_request.title", "pull_request.url", "pull_request.author_login"] }
+    ],
+    "actions": [
+      { "operation_type": "slack.message.send", "title": "Send a message", "side_effect": "write", "resources": ["channel"], "input": { "text": "string, required" } },
+      { "operation_type": "github.comment.create", "title": "Comment on a pull request or issue", "side_effect": "write", "resources": ["repository"], "input": { "issue_number": "integer, required", "body": "string, required" } }
+    ],
+    "agent_rights": [
+      { "right": "github:pr:read", "words": "Read pull requests" },
+      { "right": "linear:read", "words": "Read Linear" },
+      { "right": "graph:read", "words": "Read the System Model" }
+    ],
+    "steps": [
+      { "kind": "agent", "does": "An agent does a task with the rights the step gives it.", "limits": ["An agent has only the rights the step lists; it has no browser."] },
+      { "kind": "action", "does": "Calls one operation, without a model.", "limits": [] }
+    ]
+  },
+  "loop_resources": [
+    { "type": "github.repository", "name": "acme-labs/billing-api", "ref": "repo_1" },
+    { "type": "github.repository", "name": "acme-labs/web-app", "ref": "repo_2" },
+    { "type": "slack.channel", "name": "#billing-reviews", "ref": "chan_1" },
+    { "type": "slack.channel", "name": "#finance", "ref": "chan_2" }
+  ],
   "skills": []
 }

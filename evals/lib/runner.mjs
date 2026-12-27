@@ -80,7 +80,7 @@ export async function runCase({ case: testCase, harness, mode = "plugin", outDir
   const external = process.env.EVAL_GATEWAY_URL
   const gateway = external
     ? { url: external.replace(/\/+$/, ""), token: process.env.EVAL_GATEWAY_TOKEN ?? "", log: [], setTurn() {}, close: async () => {}, external: true }
-    : await startGateway()
+    : await startGateway({ older: testCase.server === "older" })
   try {
     const work = makeWorkspace({
       fixture: testCase.repo.fixture,

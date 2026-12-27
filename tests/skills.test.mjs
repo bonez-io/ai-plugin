@@ -1,4 +1,4 @@
-// The skills and commands: the five skills and four commands, written for the public tools.
+// The skills and commands: the six skills and four commands, written for the public tools.
 //
 // Each skill description leads with when to use it and stays short and YAML-safe. Nothing names a removed tool,
 // and the wording is safe to ship in a directory build: no instruction to prefer Bonez, no mention of hooks, no
@@ -8,9 +8,12 @@
 // Run: node --test tests/skills.test.mjs   (or ./tests/test_skills.sh)
 import { test, describe } from "node:test"
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { allProblems, exampleFiles, exampleProblems, readExample, referenceProblems, schemaProblems } from "../scripts/check-loop-examples.mjs"
+import { bundled } from "../scripts/loop-schema.mjs"
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
@@ -18,7 +21,8 @@ const read = (...parts) => readFileSync(join(REPO, ...parts), "utf8")
 const PUBLIC_TOOLS = [
   "search_system_model", "get_system_model_record", "query_system_model", "get_system_model_schema",
   "recall_memories", "save_memory", "close_memory",
-  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "save_loop_gap", "create_loop", "update_loop", "run_loop", "cancel_loop_run", "retire_loop",
+  "list_loops", "get_loop", "get_loop_run", "get_loop_catalog", "list_loop_resources", "list_loop_events", "save_loop_gap", "create_loop", "update_loop", "publish_loop",
+  "run_loop", "run_loop_trial", "cancel_loop_run", "retire_loop", "restore_loop", "delete_loop_draft",
   "list_agents", "get_agent", "create_agent", "update_agent",
   "list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session",
   "list_skills", "get_skill", "save_skill",
@@ -36,7 +40,8 @@ const SKILLS = {
   "recalling-team-context": ["recall_memories", "get_system_model_record"],
   "remembering": ["save_memory", "close_memory"],
   "finding-prior-art-and-owners": ["search_system_model", "get_system_model_record", "get_system_model_schema", "query_system_model"],
-  "suggesting-loops": ["list_loops", "list_agents", "create_loop", "create_agent", "run_loop", "list_approvals", "decide_approval"],
+  "suggesting-loops": ["list_loops", "get_loop_catalog", "create_loop", "run_loop", "list_approvals", "decide_approval"],
+  "building-loops": ["list_loops", "list_agents", "get_loop_catalog", "list_loop_resources", "create_loop", "update_loop", "publish_loop", "run_loop_trial", "run_loop", "get_loop_run", "save_loop_gap"],
   "reviewing-with-team-rules": ["recall_memories"],
 }
 // Each description names the moments to reach for the skill, in the person's own words.
@@ -48,22 +53,27 @@ const TRIGGERS = {
     /"what is our policy"/, /"how does X work"/, /"what was decided"/, /"how many"/, /"list all"/,
   ],
   "suggesting-loops": [/"every morning"/, /"whenever a PR opens"/, /"each release"/],
+  "building-loops": [/"create a loop"/, /"test the loop"/, /"change the schedule"/, /"why did last night's run fail"/],
   "reviewing-with-team-rules": [/review a pull request/i],
 }
+// Words written like a tool name that are edits of a loop or fields.
+const FIELDS = new Set(["run_loop"])
 const COMMANDS = ["loops", "recall", "remember", "setup"]
 
 const frontmatter = (text) => text.split("\n---\n")[0]
 const field = (text, name) => frontmatter(text).match(new RegExp(`^${name}: (.+)$`, "m"))?.[1]
 const skillText = (name) => read("skills", name, "SKILL.md")
+const REFERENCES = ["diagnosing", "editing", "older-servers", "starts-and-places", "step-agent", "steps", "testing", "values"]
 const walk = (dir) => readdirSync(join(REPO, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]))
 const ALL = [...walk("skills"), ...walk("commands")]
 // A tool name as written in prose: in backticks, or inside a JSON block.
 const mentioned = (text) => new Set([...text.matchAll(/`([a-z][a-z0-9_]+)`/g)].map((m) => m[1]))
 
 describe("the skill set", () => {
-  test("exactly the five skills, each one a SKILL.md and nothing else", () => {
+  test("exactly the six skills, each one a SKILL.md; only building-loops has reference and example files", () => {
     assert.deepEqual(readdirSync(join(REPO, "skills")).sort(), Object.keys(SKILLS).sort())
-    assert.deepEqual(walk("skills").sort(), Object.keys(SKILLS).map((s) => `skills/${s}/SKILL.md`).sort())
+    const extra = [...REFERENCES.map((r) => `references/${r}.md`), ...exampleFiles().map((f) => `examples/${f}`)]
+    assert.deepEqual(walk("skills").sort(), [...Object.keys(SKILLS).map((s) => `skills/${s}/SKILL.md`), ...extra.map((f) => `skills/building-loops/${f}`)].sort())
   })
 
   for (const [skill, tools] of Object.entries(SKILLS)) {
@@ -89,15 +99,15 @@ describe("the skill set", () => {
         const names = mentioned(text)
         for (const tool of tools) assert.ok(names.has(tool), `${skill} does not name ${tool}`)
         for (const name of names) {
-          if (/^(get|list|search|query|recall|save|close|create|update|run|retire|decide|start|send|stop)_/.test(name)) assert.ok(PUBLIC_TOOLS.includes(name), `${name} is not a public tool`)
+          if (/^(get|list|search|query|recall|save|close|create|update|run|retire|decide|start|send|stop|publish|restore|delete|cancel)_/.test(name) && !FIELDS.has(name)) assert.ok(PUBLIC_TOOLS.includes(name), `${name} is not a public tool`)
         }
       })
     })
   }
 
   test("every public tool is covered by some skill, except the ones about sessions and saved skills", () => {
-    const all = Object.keys(SKILLS).map(skillText).join("\n")
-    const outside = new Set(["list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session", "list_skills", "get_skill", "save_skill", "get_loop", "update_loop", "retire_loop", "get_agent", "update_agent", "get_loop_run", "cancel_loop_run"])
+    const all = walk("skills").filter((f) => f.endsWith(".md")).map((f) => read(f)).join("\n")
+    const outside = new Set(["list_bonez_sessions", "get_bonez_session", "start_bonez_session", "send_to_bonez_session", "stop_bonez_session", "list_skills", "get_skill", "save_skill", "get_loop", "update_loop", "retire_loop", "get_agent", "update_agent", "get_loop_run", "cancel_loop_run", "restore_loop", "delete_loop_draft", "list_loop_events"])
     for (const tool of PUBLIC_TOOLS.filter((t) => !outside.has(t))) assert.ok(all.includes(`\`${tool}\``), `no skill names ${tool}`)
   })
 
@@ -128,8 +138,8 @@ describe("the skill set", () => {
     for (const f of ["about", "scope", "basis", "expiry", "reason"]) assert.ok(text.includes(`\`${f}\``), f)
   })
 
-  test("suggesting-loops names the agent fields create_agent and update_agent take", () => {
-    const text = skillText("suggesting-loops")
+  test("building-loops names the agent fields create_agent and update_agent take", () => {
+    const text = read("skills", "building-loops", "references", "step-agent.md")
     for (const f of ["handle", "display_name", "description", "persona", "skills[]", "plugins[]", "rig", "avatar", "expected_version"]) assert.ok(text.includes(`\`${f}\``), f)
   })
 
@@ -138,12 +148,99 @@ describe("the skill set", () => {
     assert.match(skillText("finding-prior-art-and-owners"), /`include_revisions`/)
   })
 
-  test("suggesting-loops creates nothing without an explicit yes to the spec, and leaves approvals to the person", () => {
+  test("suggesting-loops creates nothing without a yes, leaves building to building-loops and approvals to the person", () => {
     const text = skillText("suggesting-loops")
     assert.match(text, /Nothing is created on silence/)
     assert.match(text, /never decide on their behalf/)
     assert.match(text, /Once per idea per session/)
     assert.match(text, /`paused`/)
+    assert.match(text, /follow the `building-loops` skill/)
+    assert.match(text, /A yes to the offer asks for the loop you offered, no more/)
+    assert.match(text, /asks first about any right the offer did not clearly call for/)
+    assert.doesNotMatch(text, /`create_agent`|dry run|flow_version/, "building lives in building-loops")
+  })
+
+  test("building-loops publishes what was asked for, asks first about the rest, and works without the new tools", () => {
+    const text = skillText("building-loops")
+    assert.match(text, /A draft runs nothing/)
+    // The rule is the server's own sentence, the one its answers give in `next`; its test suite compares them.
+    assert.match(text, /clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do/)
+    assert.match(text, /Ask first if it needs a right .*asked for a draft or to see it first, or if who, where or what it acts on was a guess/)
+    assert.match(text, /When you ask, save the draft.* wait for a clear yes/)
+    assert.match(text, /Asking for a loop is not a yes to a run/)
+    assert.match(text, /Without it the server is an older one/)
+    const older = read("skills", "building-loops", "references", "older-servers.md")
+    assert.match(older, /publish at once and switch the loop on/)
+    assert.match(older, /`dry_run: true`/)
+    for (const tool of ["publish_loop", "list_loop_resources", "list_loop_events"]) assert.ok(!older.replace("Servers without `publish_loop`", "").includes(`\`${tool}\``), `an older server has no ${tool}`)
+  })
+
+  test("the reference files name only public tools", () => {
+    for (const r of REFERENCES) {
+      for (const name of mentioned(read("skills", "building-loops", "references", `${r}.md`))) {
+        if (/_(loops?|agents?|run|draft|trial|gap|catalog|events|resources|skills?|approvals?)$/.test(name) && !FIELDS.has(name)) assert.ok(PUBLIC_TOOLS.includes(name), `${r}: ${name} is not a public tool`)
+      }
+    }
+  })
+
+  test("building-loops stays one screen, and names every file it ships", () => {
+    const text = skillText("building-loops")
+    assert.ok(text.split("\n").length < 90 && text.length < 8000, `${text.length} characters`)
+    for (const r of REFERENCES) assert.ok(text.includes(`${r}.md`), r)
+    for (const f of exampleFiles()) assert.ok(text.includes(`\`${f.replace(".json", "")}\``), f)
+  })
+})
+
+describe("the example loops", () => {
+  test("every one, and every loop in the skill's text, is well formed", () => {
+    assert.deepEqual(allProblems(), [])
+    assert.ok(exampleFiles().length >= 8 && exampleFiles().length <= 10)
+  })
+
+  test("the bundled schema is the server's, as generated: an edit by hand or another schema is refused", () => {
+    const run = (args, input) => spawnSync(process.execPath, [join(REPO, "scripts", "loop-schema.mjs"), ...args], { input, encoding: "utf8" })
+    const { schema } = bundled()
+    assert.equal(run([]).status, 0)
+    assert.equal(run(["--check"], JSON.stringify(schema)).status, 0)
+    assert.equal(run(["--check"], JSON.stringify({ result: { tools: [{ name: "create_loop", inputSchema: { properties: { spec: schema } } }] } })).status, 0)
+    const changed = structuredClone(schema)
+    changed.properties.steps.items.properties.pause = { type: "string" }
+    assert.match(run(["--check"], JSON.stringify(changed)).stderr, /has changed/)
+    assert.match(run(["--check"], "{}").stderr, /not a loop's schema/)
+  })
+
+  test("they cover every kind of step, start and several vendors", () => {
+    const kinds = new Set()
+    const vendors = new Set()
+    const visit = (v) => {
+      if (Array.isArray(v)) return v.forEach(visit)
+      if (!v || typeof v !== "object") return
+      for (const k of ["agent", "action", "if", "switch", "classify", "approve", "wait", "for_each", "run_loop", "schedule", "manual", "event"]) if (k in v) kinds.add(k)
+      for (const op of [v.action, v.event, v.check]) if (typeof op === "string") vendors.add(op.split(".")[0])
+      Object.values(v).forEach(visit)
+    }
+    exampleFiles().forEach((f) => visit(readExample(f)))
+    assert.equal(kinds.size, 12, [...kinds].join())
+    assert.ok(vendors.size >= 7, [...vendors].join())
+  })
+
+  test("the checks find a wrong key, a wrong value, a missing reference and a bad edit", () => {
+    const good = readExample("schedule-digest.json").spec
+    const changed = (fn) => { const s = structuredClone(good); fn(s); return s }
+    assert.deepEqual(schemaProblems(good), [])
+    assert.match(schemaProblems(changed((s) => { s.steps[0].right = [] })).join(), /\/steps\/0: unknown key right/)
+    assert.match(schemaProblems(changed((s) => { s.steps[0].action = "slack.message.send" })).join(), /\/steps\/0: has agent and action/)
+    assert.match(schemaProblems(changed((s) => { s.on = s.on[0] })).join(), /\/on: is object, not array/)
+    assert.match(schemaProblems(changed((s) => { s.steps[1].then[0].channel = "#x" })).join(), /\/steps\/1\/then\/0: unknown key channel/)
+    assert.match(schemaProblems(changed((s) => { delete s.steps })).join(), /has no steps/)
+    assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{later.count}}" })).join(), /names no step/)
+    assert.match(referenceProblems(changed((s) => { s.steps[1].if.value = "{{collect.total}}" })).join(), /collect returns no total/)
+    const wait = structuredClone(readExample("wait-then-act.json").spec)
+    wait.steps[0].next = { done: "end" }
+    assert.match(referenceProblems(wait).join(), /never ends done/)
+    const edit = structuredClone(readExample("change-an-existing-loop.json"))
+    edit.change.edits[1].find = "not there"
+    assert.match(exampleProblems(edit).join(), /exactly once/)
   })
 })
 

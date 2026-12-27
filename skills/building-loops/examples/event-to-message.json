@@ -1,0 +1,24 @@
+{
+  "title": "An event to a message",
+  "asked": "When a payments monitor goes off in Datadog, tell us in Discord.",
+  "notes": [
+    "Everything the message needs is in the event, so there is no agent: it is faster, free of model cost and says the same thing every time.",
+    "The trigger's own filters keep runs down; do not start a run only to throw it away in a later step."
+  ],
+  "spec": {
+    "name": "payments-alerts-to-discord",
+    "title": "Payments alerts to Discord",
+    "on": [{
+      "event": "datadog.monitor.alert",
+      "config": {"monitor_tags": ["team:payments"], "priorities": ["P1", "P2"], "transitions": ["triggered", "recovered"]}
+    }],
+    "steps": [
+      {
+        "id": "tell",
+        "action": "discord.message.send",
+        "resources": {"channel": "#payments-alerts"},
+        "input": {"text": "{{trigger.alert.title}} ({{trigger.monitor.priority}}): {{trigger.transition}}\n{{trigger.alert.link}}"}
+      }
+    ]
+  }
+}
