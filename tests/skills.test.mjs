@@ -166,8 +166,9 @@ describe("the skill set", () => {
     // The rule is the server's own sentence, the one its answers give in `next`; its test suite compares them.
     assert.match(text, /clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do/)
     assert.match(text, /Ask first if it needs a right .*asked for a draft or to see it first, or if who, where or what it acts on was a guess/)
+    assert.match(text, /person they did not name, or that could mean several, is a guess, however likely; the only one there is, is not/)
     assert.match(text, /When you ask, save the draft.* wait for a clear yes/)
-    assert.match(text, /Asking for a loop is not a yes to a run/)
+    assert.match(text, /Asking for a loop is not asking to run it: run it for real only when the person asked for that/)
     assert.match(text, /Without it the server is an older one/)
     const older = read("skills", "building-loops", "references", "older-servers.md")
     assert.match(older, /publish at once and switch the loop on/)
