@@ -66,7 +66,7 @@ Open a pull request that raises `version` in `package.json`, with the build run 
 | Claude Code, Codex, Grok Build terminal (our marketplace) | they follow `stable` |
 | Grok Build desktop, formerly Cursor | the install command copies `stable`; run it again to update |
 | OpenCode | npm, published by the release |
-| Anthropic's directory | reads `plugins/claude-directory` on `stable` by itself, and publishes a version that passes its checks |
+| Anthropic's directory | reads `plugins/claude-directory` on `stable` by itself, about every six hours, and publishes a version that passes its checks. Its `.mcp.json` is frozen: a version that changes the server entry is refused |
 | OpenAI's directory (ChatGPT and Codex) | by hand: its portal has no upload API. The release attaches the package and opens an issue when it changed. Tool changes on the server need no upload; OpenAI scans it daily |
 | xAI's marketplaces | once listed: the terminal one picks up a raised version in its daily update, the desktop and Grok Bot one reviews each update |
 

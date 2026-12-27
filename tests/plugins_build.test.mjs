@@ -72,7 +72,6 @@ describe("one version, everywhere", () => {
   // The gateway reads x-bonez-plugin-version to tell a user their plugin is behind.
   const headers = [
     ["plugins/claude/.mcp.json", (m) => m.mcpServers.bonez.headers],
-    ["plugins/claude-directory/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/grok/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/codex/.mcp.json", (m) => m.mcpServers.bonez.http_headers],
     ["plugins/cursor/mcp.json", (m) => m.mcpServers.bonez.headers],
@@ -260,6 +259,16 @@ describe("Claude Code", () => {
       const r = spawnSync("claude", args, { encoding: "utf8" })
       assert.equal(r.status, 0, `${target}\n${r.stdout}${r.stderr}`)
     }
+  })
+})
+
+describe("Anthropic's directory", () => {
+  test("the server entry is the live listing's, byte for byte: any difference gets the version refused", () => {
+    assert.deepEqual(json("plugins/claude-directory/.mcp.json"), { mcpServers: { bonez: {
+      type: "http",
+      url: "https://gateway.bonez.io/mcp",
+      headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": "0.15.3" },
+    } } })
   })
 })
 

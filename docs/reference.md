@@ -87,7 +87,7 @@ gh workflow run promote.yml --repo bonez-io/ai-plugin -f version=0.10.7
 | Grok Build terminal | `grok plugin marketplace update` and `grok plugin update bonez`; Grok also looks for plugin updates when a session starts. |
 | Grok Build desktop (formerly Cursor) | A copy in `~/.cursor/plugins/local/bonez` is never refreshed by the app. Re-run the install command. A plugin listed on its marketplace, or on a team marketplace with Auto Refresh, is updated by the app itself. |
 
-Every plugin config sends its version in an `x-bonez-plugin-version` header (CI holds it equal to the plugin
+Every plugin config except the frozen one in Anthropic's directory sends its version in an `x-bonez-plugin-version` header (CI holds it equal to the plugin
 version). The gateway uses it to tell the agent, once per session, when the plugin is behind, which is the
 update signal for a tool that cannot update itself.
 

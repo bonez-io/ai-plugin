@@ -223,7 +223,9 @@ function buildClaudeDirectory() {
     documentationUrl: meta.documentationUrl,
     supportUrl: meta.supportUrl,
   })
-  t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: meta.mcpUrl, headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": VERSION } } } })
+  // Frozen as it is in the live listing: the directory refuses a version whose server entry differs from it in any way, a
+  // new version number in this header included (0.15.4 and 0.16.0 were refused for that alone).
+  t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: "https://gateway.bonez.io/mcp", headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": "0.15.3" } } } })
   addAll(t, skillsFor("claude", { directory: true }))
   addAll(t, commandsFor("claude", { directory: true }))
   t.put("README.md", directoryReadme("Claude", "Claude uses Bonez", "The first time Claude uses Bonez it opens a sign-in page: use your Bonez account.", "the app's own permission prompt applies"))
