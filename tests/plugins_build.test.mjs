@@ -343,6 +343,7 @@ describe("OpenAI directory", () => {
     const auth = json(dir, "mcp.json").mcpServers.bonez.extensions["com.openai"].auth
     assert.equal(auth.authorizationUrl, "https://auth.bonez.io/authorize")
     assert.equal(auth.tokenUrl, "https://auth.bonez.io/oauth/token")
+    assert.equal(auth.registrationUrl, "https://auth.bonez.io/oidc/register", "Platform refuses a dcr package without it")
   })
 })
 

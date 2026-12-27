@@ -113,6 +113,8 @@ with zipfile.ZipFile(args.archive) as archive:
     check(auth.get("type") == "oauth" and set(auth.get("baseScopes", [])) == {"bonez:read", "bonez:memory", "bonez:write"}, "OAuth method/scopes")
     check(not set(server) & {"oauth", "scopes", "tools", "http_headers"}, "local-only MCP settings")
     check(auth.get("client") == {"mode": "dcr"}, "Use Auth0 dynamic registration, not the default CIMD client")
+    for key in ("authorizationUrl", "tokenUrl", "registrationUrl"):
+        check(str(auth.get(key, "")).startswith("https://"), f"Dynamic registration needs {key}")
     check("clientSecret" not in auth, "OAuth secret must not be packaged")
     review = openai["review"]
     check(0 < len(review["prompts"]) <= 20 and all(isinstance(p, str) and p.strip() and len(p) <= 4000 for p in review["prompts"]), "invalid review prompts")
