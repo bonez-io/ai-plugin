@@ -18,5 +18,6 @@
   "oauthClientId": "qFX0bzskdcDBhbJaBBwGoiLN5yWkBrMm",
   "oauthAuthorizationUrl": "https://auth.bonez.io/authorize",
   "oauthTokenUrl": "https://auth.bonez.io/oauth/token",
+  "oauthRegistrationUrl": "https://auth.bonez.io/oidc/register",
   "scopes": ["bonez:read", "bonez:memory", "bonez:write"]
 }

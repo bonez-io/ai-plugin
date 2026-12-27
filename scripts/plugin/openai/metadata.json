@@ -79,6 +79,6 @@
   },
   "publication": {
     "countries": [],
-    "release_notes": "Adds a skill for building, testing and publishing Bonez loops, with tools for loop drafts, trials and publishing, and Inbox tools for people who have a Bonez Inbox. Answers from company records now check primary sources before citing them."
+    "release_notes": "Adds a skill for building, testing and publishing Bonez loops. Answers from company records now check primary sources before citing them."
   }
 }

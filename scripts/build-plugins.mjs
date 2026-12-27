@@ -296,7 +296,8 @@ function buildOpenAiDirectory() {
     extensions: { "com.openai": listing },
   })
   // Platform rejects custom MCP headers, so this one sends none. DCR is explicit: leaving it implicit makes Platform
-  // send a client-id-metadata client, which the Bonez sign-in does not accept. The portable mcp.schema.json format
+  // send a client-id-metadata client, which the Bonez sign-in does not accept. Platform refuses a dcr package without
+  // registrationUrl. The portable mcp.schema.json format
   // (developers.openai.com/codex/plugins/build) requires authorizationUrl and tokenUrl on the OAuth client; without
   // them Codex registers no server at all (the bug fixed in plugins/codex, which does not use this format). Bonez's
   // own Auth0 tenant publishes them at /.well-known/openid-configuration.
@@ -306,7 +307,7 @@ function buildOpenAiDirectory() {
       bonez: {
         type: "streamable-http",
         url: meta.mcpUrl,
-        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, authorizationUrl: meta.oauthAuthorizationUrl, tokenUrl: meta.oauthTokenUrl, baseScopes: meta.scopes } } },
+        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, authorizationUrl: meta.oauthAuthorizationUrl, tokenUrl: meta.oauthTokenUrl, registrationUrl: meta.oauthRegistrationUrl, baseScopes: meta.scopes } } },
       },
     },
   })
