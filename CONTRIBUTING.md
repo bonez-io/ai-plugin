@@ -26,7 +26,7 @@ file, with the reason. Keep that list short.
 
 ## How the plugins are built
 
-One source tree, six generated packages. Edit the sources; never edit `plugins/`.
+One source tree, seven generated packages. Folders and ids named `cursor` are for the Grok Build desktop app, which was called Cursor and still uses those names; `grok` is its terminal app. Edit the sources; never edit `plugins/`.
 
 | Source | What it is |
 |---|---|
@@ -41,25 +41,42 @@ One source tree, six generated packages. Edit the sources; never edit `plugins/`
 
 | Folder | For | Holds |
 |---|---|---|
-| `plugins/claude` | Claude Code and Grok Build | skills, commands, hooks, `bin/`, a server URL option |
+| `plugins/claude` | Claude Code | skills, commands, hooks, `bin/`, a server URL option |
+| `plugins/grok` | the Grok Build terminal app | the same as `plugins/claude` with a fixed server URL, because Grok does not fill in Claude Code's option |
 | `plugins/claude-directory` | Anthropic's directory | skills, commands, fixed https URL; no hooks, no `bin/`; Markdown, text, JSON, YAML and images only; `LICENSE.md` |
 | `plugins/codex` | Codex | the compatibility layout only, as 0.14.1 shipped: `.codex-plugin/plugin.json` naming `skills` and `mcpServers: ./.mcp.json`, plus `.mcp.json`, hooks (found by default discovery), prompts, `bin/`. No root `plugin.json` or `mcp.json`: a root `plugin.json` with an OpenAI overlay makes Codex ignore `.codex-plugin/plugin.json` and take MCP servers from a root `mcp.json` in the portable format instead, which needs `authorizationUrl`/`tokenUrl` on the OAuth client — this plugin's did not have them, so no server registered at all (0.15.1's bug, fixed in 0.15.2) |
 | `plugins/openai-directory` | OpenAI's directory | skills, `plugin.json` with the listing and review cases, OAuth `mcp.json` (with `authorizationUrl`/`tokenUrl`, which that portable format requires); zip it as `bonez/` |
-| `plugins/cursor` | Cursor | skills, commands (`bonez-<name>`), the rule, hooks, `bin/` |
-| `plugins/cursor-directory` | the Cursor Marketplace | skills, commands; no hooks |
+| `plugins/cursor` | the Grok Build desktop app | skills, commands (`bonez-<name>`), the rule, hooks, `bin/` |
+| `plugins/cursor-directory` | the Grok Build and Grok Bot marketplace | skills, commands; no hooks |
 
-The three marketplaces (`.claude-plugin/`, `.agents/plugins/`, `.cursor-plugin/`) keep the name `bonez` and point at `plugins/claude`, `plugins/codex` and `plugins/cursor`; they are generated too, and so is the version in `server.json`.
+The four marketplaces (`.claude-plugin/`, `.grok-plugin/`, `.agents/plugins/`, `.cursor-plugin/`) keep the name `bonez` and point at `plugins/claude`, `plugins/grok`, `plugins/codex` and `plugins/cursor`; they are generated too, and so is the version in `server.json`.
 
-To change anything shipped: edit the source, run `node scripts/build-plugins.mjs`, commit the source **and** `plugins/`. CI rebuilds and fails on any difference (`node scripts/build-plugins.mjs --check` does the same locally). To release, change `version` in `package.json`, build, and commit.
+To change anything shipped: edit the source, run `node scripts/build-plugins.mjs`, commit the source **and** `plugins/`. CI rebuilds and fails on any difference (`node scripts/build-plugins.mjs --check` does the same locally).
 
 A directory package fails the build if it holds a file the directory refuses (see Anthropic's refusal of 7 December: files named like `CLAUDE.md`, `CLAUDE.local.md` or `AGENTS.md`, or sharing such a name, and any type other than Markdown, text, JSON, YAML and images), if a skill or command names something only the full build has (hooks, the gate, a local tool), or if a skill needs a file type the directory refuses. `scripts/check-directory-files.mjs` checks the committed folders; the rules are in `scripts/lib/directory-rules.mjs`.
 
 **Mirrors.** `.github/workflows/mirror.yml` pushes `plugins/claude`, `plugins/codex` and `plugins/cursor` to `bonez-io/<name>-plugin` on a release. It is switched off (`if: false`) until those repositories exist. Nobody edits a mirror.
 
+## Releasing
+
+Open a pull request that raises `version` in `package.json`, with the build run and committed. When the skills or the OpenAI listing changed, also rewrite `publication.release_notes` in `scripts/plugin/openai/metadata.json`. Merging it is the release: `.github/workflows/release.yml` checks that the server has every tool the plugin names, then tags, publishes and moves `stable`, and installs the result with each real client.
+
+| Where | How the new version arrives |
+|---|---|
+| Claude Code, Codex, Grok Build terminal (our marketplace) | they follow `stable` |
+| Grok Build desktop, formerly Cursor | the install command copies `stable`; run it again to update |
+| OpenCode | npm, published by the release |
+| Anthropic's directory | reads `plugins/claude-directory` on `stable` by itself, and publishes a version that passes its checks |
+| OpenAI's directory (ChatGPT and Codex) | by hand: its portal has no upload API. The release attaches the package and opens an issue when it changed. Tool changes on the server need no upload; OpenAI scans it daily |
+| xAI's marketplaces | once listed: the terminal one picks up a raised version in its daily update, the desktop and Grok Bot one reviews each update |
+
+If a step fails, fix the cause and run the failed jobs again, or start `release` by hand. To roll back, run `promote` with an older version. `scripts/verify-install.sh <version>` shows what each client gets right now.
+
 ## Development
 
 ```bash
 node scripts/build-plugins.mjs          # regenerate plugins/, the marketplaces and server.json
+scripts/verify-install.sh --local       # install this checkout with the claude, codex and grok CLIs you have, in a temporary HOME
 node scripts/build-plugins.mjs --check  # fail on any difference from what is committed
 claude --plugin-dir plugins/claude      # load the full plugin for one session
 claude plugin validate . --strict       # the marketplace
@@ -94,7 +111,7 @@ On Windows run the `.sh` files from Git Bash, or the Node ones directly with `no
 ## Publishing @bonez-io/opencode
 
 The OpenCode 2 plugin is the npm package `@bonez-io/opencode`, built from `opencode/`, `bin/`, `skills/` and `commands/`
-of this repository. `.github/workflows/npm-publish.yml` publishes it when a release tag `v<version>` is pushed, where
+of this repository. `.github/workflows/npm-publish.yml` publishes it on a release tag `v<version>`, started by `release.yml`, where
 `<version>` is the one `version` in the root `package.json`. The tag must name it, and CI checks with
 `npm pack --dry-run` (`scripts/check-opencode-package.mjs`) that the package holds only the intended files.
 
@@ -110,7 +127,7 @@ The workflow does nothing until a person sets it up once:
 
 The workflow publishes with `npm publish --provenance --access public` and `id-token: write`, so the package page on
 npm shows the commit and the workflow run it came from. A version that is already on npm is skipped, so a tag can be
-re-pushed safely. To release: bump the version where the build stamps it, merge, tag the commit `v<version>` and push the tag.
+re-pushed safely. See [Releasing](#releasing).
 
 ### After the first publish: trusted publishing, no token
 
@@ -118,7 +135,7 @@ Once `@bonez-io/opencode` exists on npm, stop using a long-lived token:
 
 1. On npmjs.com open the package, Settings, **Trusted Publisher**, choose GitHub Actions, and enter the organization
    `bonez-io`, the repository `ai-plugin` and the workflow filename `npm-publish.yml`.
-2. Push the next release tag. The workflow already has `id-token: write`, so npm accepts the run's identity and
+2. Release the next version. The workflow already has `id-token: write`, so npm accepts the run's identity and
    publishes without a token (provenance stays on). It installs a current npm first, because trusted publishing needs
    npm 11.5.1 or later.
 3. Delete the repository secret `NPM_TOKEN`, and revoke the token on npmjs.com.

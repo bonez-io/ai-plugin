@@ -16,8 +16,8 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 const read = (...p) => readFileSync(join(REPO, ...p), "utf8")
 const json = (...p) => JSON.parse(read(...p))
 const VERSION = json("package.json").version
-const PLUGINS = ["claude", "claude-directory", "codex", "openai-directory", "cursor", "cursor-directory"]
-const FULL = ["claude", "codex", "cursor"]
+const PLUGINS = ["claude", "claude-directory", "grok", "codex", "openai-directory", "cursor", "cursor-directory"]
+const FULL = ["claude", "grok", "codex", "cursor"]
 const DIRECTORY = ["claude-directory", "cursor-directory", "openai-directory"]
 const meta = json("scripts/plugin/meta.json")
 const tools = json("scripts/plugin/public-tools.json").tools
@@ -52,11 +52,13 @@ describe("one version, everywhere", () => {
   const manifests = {
     "plugins/claude/.claude-plugin/plugin.json": (m) => m.version,
     "plugins/claude-directory/.claude-plugin/plugin.json": (m) => m.version,
+    "plugins/grok/.grok-plugin/plugin.json": (m) => m.version,
     "plugins/codex/.codex-plugin/plugin.json": (m) => m.version,
     "plugins/openai-directory/plugin.json": (m) => m.version,
     "plugins/cursor/.cursor-plugin/plugin.json": (m) => m.version,
     "plugins/cursor-directory/.cursor-plugin/plugin.json": (m) => m.version,
     ".claude-plugin/marketplace.json": (m) => m.plugins[0].version,
+    ".grok-plugin/marketplace.json": (m) => m.plugins[0].version,
     ".cursor-plugin/marketplace.json": (m) => [m.metadata.version, m.plugins[0].version].join(),
     "server.json": (m) => m.version,
   }
@@ -71,6 +73,7 @@ describe("one version, everywhere", () => {
   const headers = [
     ["plugins/claude/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/claude-directory/.mcp.json", (m) => m.mcpServers.bonez.headers],
+    ["plugins/grok/.mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/codex/.mcp.json", (m) => m.mcpServers.bonez.http_headers],
     ["plugins/cursor/mcp.json", (m) => m.mcpServers.bonez.headers],
     ["plugins/cursor-directory/mcp.json", (m) => m.mcpServers.bonez.headers],
@@ -121,7 +124,7 @@ describe("what each build holds", () => {
   })
 
   test("the setup command is in the full builds only", () => {
-    const names = { claude: "commands/setup.md", cursor: "commands/bonez-setup.md", codex: "prompts/setup.md" }
+    const names = { claude: "commands/setup.md", grok: "commands/setup.md", cursor: "commands/bonez-setup.md", codex: "prompts/setup.md" }
     const source = existsSync(join(REPO, "commands/setup.md"))
     for (const plugin of FULL) assert.equal(existsSync(join(REPO, "plugins", plugin, names[plugin])), source, `${plugin}`)
     for (const plugin of DIRECTORY) assert.ok(!filesIn(plugin).some((f) => /(^|\/)(bonez-)?setup\.md$/.test(f)), plugin)
@@ -257,6 +260,21 @@ describe("Claude Code", () => {
       const r = spawnSync("claude", args, { encoding: "utf8" })
       assert.equal(r.status, 0, `${target}\n${r.stdout}${r.stderr}`)
     }
+  })
+})
+
+describe("Grok Build terminal app", () => {
+  test("the marketplace serves plugins/grok, whose server is a literal https address (Grok expands no user_config)", () => {
+    assert.equal(json(".grok-plugin/marketplace.json").plugins[0].source, "./plugins/grok")
+    const server = json("plugins/grok/.mcp.json").mcpServers.bonez
+    assert.equal(server.url, meta.mcpUrl)
+    assert.equal(server.headers["x-bonez-mcp-consumer"], "grok-build")
+    assert.ok(!existsSync(join(REPO, "plugins/grok/.claude-plugin")))
+  })
+  test("everything but the manifest, the server and the README is the Claude Code build", () => {
+    const own = (p) => /^(\.grok-plugin|\.claude-plugin)\/|^(\.mcp\.json|README\.md)$/.test(p)
+    assert.deepEqual(filesIn("grok").filter((p) => !own(p)), filesIn("claude").filter((p) => !own(p)))
+    for (const f of filesIn("grok").filter((p) => !own(p))) assert.equal(read("plugins/grok", f), read("plugins/claude", f), f)
   })
 })
 

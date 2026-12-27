@@ -1,16 +1,21 @@
 name: promote
 
 # `stable` is the one ref new installs and auto-updates follow: the Bonez install scripts add the
-# marketplace at #stable, and Claude Code and Codex then re-read it on their own. Promote a version
-# only after the gateway that serves its tools is live in prod, so no plugin outruns its server.
+# marketplace at #stable, and Claude Code and Codex then re-read it on their own. release.yml calls this once
+# the server has the version's tools. By hand it is the rollback: promote an older version.
 #
-#   gh workflow run promote.yml -f version=0.10.7     (rollback: promote an older version)
+#   gh workflow run promote.yml -f version=0.10.7
 
 on:
   workflow_dispatch:
     inputs:
       version:
         description: "Plugin version to promote, e.g. 0.10.7 (the tag v<version> must exist)"
+        required: true
+  workflow_call:
+    inputs:
+      version:
+        type: string
         required: true
 
 permissions:
