@@ -1,4 +1,4 @@
-# Bonez for Claude Code (and Grok Build)
+# Bonez for Claude Code
 
 Bonez keeps your organization's System Model: its connected model of code, tickets, people, services, agents and what they learned. This is the full plugin build: the Bonez MCP server, skills, commands, and hooks for recall and session saving.
 

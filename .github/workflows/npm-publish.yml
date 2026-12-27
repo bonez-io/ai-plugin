@@ -1,6 +1,7 @@
 name: npm-publish
 
-# Publishes @bonez-io/opencode (the OpenCode 2 plugin) to npm when a release tag v<version> is pushed. The version is the
+# Publishes @bonez-io/opencode (the OpenCode 2 plugin) to npm: release.yml starts it on the tag v<version>, and so does a person
+# pushing one. The version is the
 # one in the root package.json; the tag must name it. Inert until someone turns it on: it runs only when the
 # repository variable NPM_PUBLISH is "true" (see CONTRIBUTING.md, "Publishing @bonez-io/opencode").
 #
@@ -11,6 +12,7 @@ name: npm-publish
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch: # on a tag: gh workflow run npm-publish.yml --ref v<version>
 
 permissions:
   contents: read

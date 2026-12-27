@@ -5,7 +5,7 @@
       "url": "https://gateway.bonez.io/mcp",
       "http_headers": {
         "x-bonez-mcp-consumer": "codex-plugin",
-        "x-bonez-plugin-version": "0.16.0"
+        "x-bonez-plugin-version": "0.16.1"
       },
       "scopes": [
         "bonez:read",
@@ -22,9 +22,6 @@
           "approval_mode": "prompt"
         },
         "close_memory": {
-          "approval_mode": "prompt"
-        },
-        "save_loop_gap": {
           "approval_mode": "prompt"
         },
         "create_loop": {
