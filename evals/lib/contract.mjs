@@ -1,4 +1,4 @@
-// The public Bonez MCP tools (37) with their annotations, as the plugin's skills and the directories see them.
+// The public Bonez MCP tools (41, including the four for callers with an Inbox) with their annotations, as the plugin's skills and the directories see them.
 // `readOnly: false` marks a write. The stub gateway lists exactly these; the graders use the write set.
 export const TOOLS = [
   ["search_system_model", true, false],
@@ -38,6 +38,10 @@ export const TOOLS = [
   ["save_skill", false, true],
   ["list_approvals", true, false],
   ["decide_approval", false, true],
+  ["list_inbox_items", true, false],
+  ["get_inbox_item", true, false],
+  ["create_inbox_item", false, false],
+  ["update_inbox_item", false, true],
 ].map(([name, readOnly, destructive]) => ({ name, readOnly, destructive }))
 
 // What a server without drafts for agents does not have: creating a loop there publishes it. A case with

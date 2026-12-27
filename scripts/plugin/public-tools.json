@@ -36,6 +36,10 @@
     { "name": "get_skill", "readOnly": true, "destructive": false, "openWorld": false },
     { "name": "save_skill", "readOnly": false, "destructive": true, "openWorld": false },
     { "name": "list_approvals", "readOnly": true, "destructive": false, "openWorld": false },
-    { "name": "decide_approval", "readOnly": false, "destructive": true, "openWorld": true }
+    { "name": "decide_approval", "readOnly": false, "destructive": true, "openWorld": true },
+    { "name": "list_inbox_items", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "get_inbox_item", "readOnly": true, "destructive": false, "openWorld": false },
+    { "name": "create_inbox_item", "readOnly": false, "destructive": false, "openWorld": false },
+    { "name": "update_inbox_item", "readOnly": false, "destructive": true, "openWorld": false }
   ]
 }

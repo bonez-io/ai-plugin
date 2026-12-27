@@ -74,6 +74,12 @@
         },
         "decide_approval": {
           "approval_mode": "prompt"
+        },
+        "create_inbox_item": {
+          "approval_mode": "prompt"
+        },
+        "update_inbox_item": {
+          "approval_mode": "prompt"
         }
       }
     }
