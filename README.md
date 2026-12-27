@@ -2,12 +2,12 @@
 
 [Bonez](https://bonez.io) keeps your organization's System Model: its connected model of code, tickets, people, services, agents and what they learned. This plugin brings it into the coding agent you already use, over MCP: search, memories and rules, loops, and optional saving of your coding sessions.
 
-Works with Claude Code (and Grok Build, which reads Claude Code plugins), Codex, Cursor and OpenCode, against Bonez's cloud or your own Bonez server. The MCP server alone works in the Claude app, ChatGPT, VS Code and any MCP client.
+Works with Claude Code, Codex, Grok Build (the desktop app, formerly Cursor, and the terminal app) and OpenCode, against Bonez's cloud or your own Bonez server. The MCP server alone works in the Claude app, ChatGPT, VS Code and any MCP client.
 
 ## Install
 
 [![Add to Claude](https://img.shields.io/badge/Add_to-Claude-D97757?style=for-the-badge)][add-claude]
-[![Add to Cursor](https://img.shields.io/badge/Add_to-Cursor-000000?style=for-the-badge)][add-cursor]
+[![Add to Grok Build](https://img.shields.io/badge/Add_to-Grok_Build-000000?style=for-the-badge)][add-cursor]
 [![Install in VS Code](https://img.shields.io/badge/Install_in-VS_Code-0098FF?style=for-the-badge)][add-vscode]
 
 The Bonez MCP server is `https://gateway.bonez.io/mcp`. It signs you in with OAuth on first use; no key is needed.
@@ -19,10 +19,10 @@ The Bonez MCP server is `https://gateway.bonez.io/mcp`. It signs you in with OAu
 | Claude Code | `claude plugin install bonez --marketplace https://github.com/bonez-io/ai-plugin#stable` |
 | ChatGPT | [Plugins][add-chatgpt] > **+** > **Add custom MCP server**, with the URL above and OAuth |
 | Codex | `codex plugin marketplace add bonez-io/ai-plugin --ref stable && codex plugin add bonez@bonez` |
-| Cursor | [Add to Cursor][add-cursor] (MCP server), or the full plugin below |
+| Grok Build desktop (formerly Cursor) | [Add to Grok Build][add-cursor] (MCP server), or the full plugin below |
+| Grok Build terminal | `grok plugin marketplace add bonez-io/ai-plugin --git-ref stable && grok plugin install bonez@ai-plugin --trust` |
 | OpenCode 2 | `{ "plugins": ["@bonez-io/opencode"] }` in `opencode.json` |
 | VS Code | [Install in VS Code][add-vscode] |
-| Grok Build | reads Claude Code plugins |
 | Any MCP client | a remote (streamable HTTP) server at the URL above |
 
 <!-- Swap add-claude and add-chatgpt to the directory listing URLs when approved. -->
@@ -51,13 +51,16 @@ claude plugin install bonez --marketplace https://github.com/bonez-io/ai-plugin#
 
 # Codex
 codex plugin marketplace add bonez-io/ai-plugin --ref stable && codex plugin add bonez@bonez
+
+# Grok Build terminal
+grok plugin marketplace add bonez-io/ai-plugin --git-ref stable && grok plugin install bonez@ai-plugin --trust
 ```
 
-Cursor: copy [`plugins/cursor`](plugins/cursor) to `~/.cursor/plugins/local/bonez` (`%USERPROFILE%\.cursor\plugins\local\bonez` on Windows) and reload the window.
+Grok Build desktop (formerly Cursor): copy [`plugins/cursor`](plugins/cursor) to `~/.cursor/plugins/local/bonez` (`%USERPROFILE%\.cursor\plugins\local\bonez` on Windows) and reload the window.
 
-Sign in once per tool: Claude Code `/mcp`, pick `bonez`, **Authenticate**; Codex `codex mcp login bonez`; Cursor **Customize > MCPs > bonez > Authenticate**.
+Sign in once per tool: Claude Code `/mcp`, pick `bonez`, **Authenticate**; Codex `codex mcp login bonez`; Grok Build desktop **Customize > MCPs > bonez > Authenticate**; Grok Build terminal `grok mcp login bonez`.
 
-For your own server in Claude Code, add `--config bonez_url=https://your-server` to the install command.
+For your own server in Claude Code, add `--config bonez_url=https://your-server` to the install command. In the Grok Build terminal app, also run `grok mcp add --transport http bonez https://your-server/mcp`.
 
 ## What you get
 
@@ -65,7 +68,7 @@ For your own server in Claude Code, add `--config bonez_url=https://your-server`
 - **Commands** to recall, remember and manage loops by hand, and `setup` for sign-in and session saving.
 - **Hooks** (the full plugin): recall as you work, and saving your sessions to your team's Bonez when you turn that on. Secrets are removed on your computer first.
 
-Two builds of the same plugin exist. The **full** one (hooks, session saving, your own server) installs as above. The **directory** build is what the Anthropic, OpenAI and Cursor directories list: the tools and skills, with no hooks.
+Two builds of the same plugin exist. The **full** one (hooks, session saving, your own server) installs as above. The **directory** build is what the Anthropic, OpenAI and Grok Build directories list: the tools and skills, with no hooks.
 
 ## More
 

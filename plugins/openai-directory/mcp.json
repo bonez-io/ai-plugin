@@ -13,6 +13,7 @@
             },
             "authorizationUrl": "https://auth.bonez.io/authorize",
             "tokenUrl": "https://auth.bonez.io/oauth/token",
+            "registrationUrl": "https://auth.bonez.io/oidc/register",
             "baseScopes": [
               "bonez:read",
               "bonez:memory",

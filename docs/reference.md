@@ -73,20 +73,21 @@ The plugin ships its server **without** an `Authorization` header on purpose: Cl
 
 ## Updates
 
-`stable` is the branch every install follows. A release is a tag (`v0.10.7`); promoting it moves `stable`
-to that tag, and only after the gateway that serves its tools is live in prod:
+`stable` is the branch every install follows. A release is a tag (`v0.10.7`); the release workflow moves `stable`
+to it once the server has every tool the plugin names (see [Releasing](../CONTRIBUTING.md#releasing)). To roll back:
 
 ```bash
-gh workflow run promote.yml --repo bonez-io/ai-plugin -f version=0.10.7   # rollback: promote an older version
+gh workflow run promote.yml --repo bonez-io/ai-plugin -f version=0.10.7
 ```
 
 | Tool | How it picks up a new `stable` |
 |---|---|
 | Claude Code | The install script turns on auto-update for the `bonez` marketplace (`extraKnownMarketplaces.bonez.autoUpdate` in `~/.claude/settings.json`). Claude Code refreshes it within ten minutes of your first message and prints `Plugin updated: bonez · Run /reload-plugins to apply`. Without the script: `/plugin`, **Marketplaces**, `bonez`, **Enable auto-update**. |
 | Codex (CLI and app) | The marketplace is a git source, and Codex re-fetches git marketplaces on every start and reinstalls the plugins from them. Start a new session to use the update. By hand: `codex plugin marketplace upgrade bonez`. |
-| Cursor | A copy in `~/.cursor/plugins/local/bonez` is never refreshed by Cursor. Re-run the install command. A plugin listed on the Cursor Marketplace, or on a team marketplace with Auto Refresh, is updated by Cursor itself. |
+| Grok Build terminal | `grok plugin marketplace update` and `grok plugin update bonez`; Grok also looks for plugin updates when a session starts. |
+| Grok Build desktop (formerly Cursor) | A copy in `~/.cursor/plugins/local/bonez` is never refreshed by the app. Re-run the install command. A plugin listed on its marketplace, or on a team marketplace with Auto Refresh, is updated by the app itself. |
 
-Every plugin config sends its version in an `x-bonez-plugin-version` header (CI holds it equal to the plugin
+Every plugin config except the frozen one in Anthropic's directory sends its version in an `x-bonez-plugin-version` header (CI holds it equal to the plugin
 version). The gateway uses it to tell the agent, once per session, when the plugin is behind, which is the
 update signal for a tool that cannot update itself.
 
@@ -175,9 +176,9 @@ asking**, so never use it as a stop). `vendor_write`, which no leg's gate covers
 commented out in [`plugins/codex/config.toml`](../plugins/codex/config.toml), is the optional hard stop for it. A server
 added by hand from `plugins/codex/config.toml` has no prompts until you uncomment the stanzas there.
 
-### Cursor
+### Grok Build desktop (formerly Cursor)
 
-Cursor has its own plugin marketplace, and this repo is a Cursor plugin — one
+The app was renamed; its folders, commands and ids below still say Cursor. Cursor has its own plugin marketplace, and this repo is a Cursor plugin — one
 install brings the MCP server, the shared skills, an always-apply rule, the commands, and the write gate.
 `plugins/cursor/mcp.json` carries a literal `https://gateway.bonez.io/mcp` URL and pins Bonez's own OAuth client (Cursor expands no `${VAR}`); the install page's script copies it and swaps in its server's address and client (see [Which sign-in client](#which-sign-in-client)). By hand, edit its `url` and `auth.CLIENT_ID`; that path has not been tested here.
 

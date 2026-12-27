@@ -1,0 +1,36 @@
+{
+  "title": "A digest on a schedule, silent when there is nothing to say",
+  "asked": "Every weekday morning, tell the platform channel which tickets are stuck.",
+  "notes": [
+    "The agent reads and writes the words; a plain action posts them. The agent holds no right to post.",
+    "The agent counts what it found, so the loop can stay silent on a quiet day.",
+    "The task says where to look, what counts, and what to say when something cannot be read: nobody is there to ask."
+  ],
+  "spec": {
+    "name": "stuck-tickets-digest",
+    "title": "Stuck tickets digest",
+    "description": "Weekday mornings, posts the tickets that have not moved for five days.",
+    "on": [{"schedule": "30 8 * * 1-5", "timezone": "Europe/London"}],
+    "steps": [
+      {
+        "id": "collect",
+        "agent": "reporter",
+        "task": "Goal: list the tickets of the Linear team PLAT that are stuck.\n1. List PLAT issues in a started state that were last updated more than 5 days ago.\n2. For each, note its key, title, assignee and the last comment's date.\nReturn `count` (how many are stuck) and `summary`: one line per ticket with its link, oldest first. If Linear cannot be read, return count 1 and a summary that says so. Do not change any ticket.",
+        "rights": ["linear:read"],
+        "output": {"count": "integer", "summary": "string"}
+      },
+      {
+        "id": "any-stuck",
+        "if": {"value": "{{collect.count}}", "op": "gt", "to": 0},
+        "then": [
+          {
+            "id": "post",
+            "action": "slack.message.send",
+            "resources": {"channel": "#platform"},
+            "input": {"text": "Stuck tickets: {{collect.count}}\n{{collect.summary}}"}
+          }
+        ]
+      }
+    ]
+  }
+}

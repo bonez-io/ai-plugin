@@ -1,0 +1,34 @@
+{
+  "name": "bonez",
+  "owner": {
+    "name": "Bonez",
+    "url": "https://bonez.io"
+  },
+  "description": "Official Bonez plugin for AI coding tools. Your organization's System Model, memories and loops, over MCP.",
+  "plugins": [
+    {
+      "name": "bonez",
+      "source": "./plugins/grok",
+      "description": "Bring your organization's System Model into your coding agent — search across code, decisions, tickets, PRs, docs, and people; query how they connect; recall team memories and rules; and manage loops, agents and Bonez sessions, served over the Bonez MCP.",
+      "version": "0.16.3",
+      "author": {
+        "name": "Bonez",
+        "url": "https://bonez.io"
+      },
+      "homepage": "https://bonez.io",
+      "repository": "https://github.com/bonez-io/ai-plugin",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "context",
+        "system-model",
+        "org-memory",
+        "memories",
+        "loops",
+        "code-search",
+        "prior-art",
+        "mcp"
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml
 
 jobs:
   check:
@@ -18,12 +19,12 @@ jobs:
       - name: The generated plugins are what the build makes (no difference, nothing stale)
         run: |
           set -euo pipefail
-          # plugins/, the three marketplaces and the version in server.json are generated from the sources by
+          # plugins/, the four marketplaces and the version in server.json are generated from the sources by
           # scripts/build-plugins.mjs. Nobody edits them: change a source, run the build, commit the result.
           node scripts/build-plugins.mjs
-          git diff --exit-code -- plugins .claude-plugin .agents .cursor-plugin server.json || {
+          git diff --exit-code -- plugins .claude-plugin .grok-plugin .agents .cursor-plugin server.json || {
             echo "::error::generated files are stale: run node scripts/build-plugins.mjs and commit the result."; exit 1; }
-          test -z "$(git ls-files --others --exclude-standard -- plugins .claude-plugin .agents .cursor-plugin server.json)" || {
+          test -z "$(git ls-files --others --exclude-standard -- plugins .claude-plugin .grok-plugin .agents .cursor-plugin server.json)" || {
             echo "::error::the build produced files that are not committed"; exit 1; }
           node scripts/build-plugins.mjs --check
 
@@ -38,7 +39,7 @@ jobs:
       - name: JSON validity of every manifest
         run: |
           set -euo pipefail
-          for f in server.json .claude-plugin/marketplace.json .agents/plugins/marketplace.json .cursor-plugin/marketplace.json \
+          for f in server.json .claude-plugin/marketplace.json .grok-plugin/marketplace.json .agents/plugins/marketplace.json .cursor-plugin/marketplace.json \
                    scripts/plugin/meta.json scripts/plugin/public-tools.json scripts/plugin/openai/metadata.json \
                    scripts/plugin/codex/hooks.json scripts/plugin/cursor/hooks.json hooks/hooks.json; do
             jq empty "$f"
@@ -67,7 +68,7 @@ jobs:
       - name: Hook scripts parse (bash -n)
         run: |
           set -euo pipefail
-          for f in hooks/*.sh tests/*.sh scripts/plugin/cursor/*.sh; do
+          for f in hooks/*.sh tests/*.sh scripts/*.sh scripts/plugin/cursor/*.sh; do
             bash -n "$f"
             echo "ok: $f"
           done
@@ -152,6 +153,9 @@ jobs:
             echo "ok: $f"
           done
 
+      - name: The release's question to the server (stub server, no network)
+        run: node --test tests/check_live_tools.test.mjs
+
       - name: The MCP registry entry has https icons
         run: |
           set -euo pipefail
@@ -178,6 +182,20 @@ jobs:
           cp -R plugins/openai-directory "$package_dir/bonez"
           (cd "$package_dir" && python -m zipfile -c bonez.zip bonez)
           python scripts/validate-openai-plugin.py "$package_dir/bonez.zip" --require-review-materials
+
+  # What a person gets from this checkout in Claude Code, Codex and Grok's terminal app, with the real CLIs.
+  clients:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --global @anthropic-ai/claude-code @openai/codex @xai-official/grok
+      - name: Every client installs this plugin, and it points at the Bonez server
+        env:
+          VERIFY_REQUIRE_ALL: "1"
+        run: ./scripts/verify-install.sh --local
 
   # The same node tests on Windows, where the plugin's users are (Claude Code, Codex and Cursor on
   # Windows 11). A Windows runner defaults to core.autocrlf=true, so this also proves .gitattributes

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "bonez": {
+      "type": "http",
+      "url": "https://gateway.bonez.io/mcp",
+      "headers": {
+        "x-bonez-mcp-consumer": "grok-build",
+        "x-bonez-plugin-version": "0.16.3"
+      }
+    }
+  }
+}

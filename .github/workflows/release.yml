@@ -1,0 +1,182 @@
+name: release
+
+# Merging a pull request that raises `version` in package.json releases that version everywhere it can go without a
+# person:
+#
+#   1. the full checks, and every tool the plugin names is live on the server (waits up to an hour);
+#   2. the tag v<version>, @bonez-io/opencode on npm, and a GitHub release with the OpenAI package;
+#   3. `stable`, which Claude Code, Codex and Grok Build follow, and Anthropic's directory reads;
+#   4. an install with each real client, from the published places;
+#   5. an issue when OpenAI's directory needs the new package: its portal takes uploads by hand only.
+#
+# Nothing is published before step 1 passes. If a step fails, fix the cause and run the failed jobs again, or run this
+# workflow by hand: it carries on with the version on main. Rollback: promote.yml with an older version.
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Is there a version to release?
+        id: plan
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version package.json)"
+          stable="$(git show origin/stable:package.json | jq -r .version)"
+          release=true
+          if [ "$version" = "$stable" ]; then
+            release=false; echo "::notice::$version is already on stable"
+          elif [ "$GITHUB_EVENT_NAME" = push ] && git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            # package.json changed without a new version, perhaps after a rollback: never promote it again unasked.
+            release=false; echo "::notice::v$version was tagged before; run this workflow by hand to release it again"
+          fi
+          { echo "release=$release"; echo "version=$version"; echo "previous=v$stable"; } >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/check.yml
+
+  server:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Every tool the plugin names is live
+        run: node scripts/check-live-tools.mjs --wait 60
+
+  publish:
+    needs: [plan, check, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag and the GitHub release
+      actions: write # starts npm-publish.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            git tag "v$VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/v$VERSION"
+          fi
+          git checkout -q "v$VERSION"
+
+      # A tag pushed with the workflow's own token starts no other workflow, so npm-publish.yml is started by name. It
+      # stays its own workflow because npm's trusted publisher is tied to that file.
+      - name: Publish @bonez-io/opencode
+        run: |
+          set -euo pipefail
+          on_npm() { npm view "@bonez-io/opencode@$VERSION" version 2>/dev/null | grep -qxF "$VERSION"; }
+          on_npm && exit 0
+          gh workflow run npm-publish.yml --ref "v$VERSION"
+          for _ in $(seq 40); do sleep 15; if on_npm; then exit 0; fi; done
+          echo "::error::@bonez-io/opencode@$VERSION is not on npm after 10 minutes: see the npm-publish run"
+          exit 1
+
+      - name: GitHub release, with the package OpenAI's portal takes
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/openai"
+          mkdir -p "$out"
+          cp -R plugins/openai-directory "$out/bonez"
+          (cd "$out" && python3 -m zipfile -c "bonez-openai-$VERSION.zip" bonez)
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$out/bonez-openai-$VERSION.zip" --clobber
+          else
+            gh release create "v$VERSION" "$out/bonez-openai-$VERSION.zip" --verify-tag --latest \
+              --title "Bonez plugin $VERSION" --generate-notes --notes-start-tag "$PREVIOUS"
+          fi
+
+  promote:
+    needs: [plan, publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/promote.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  verify:
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --global @anthropic-ai/claude-code @openai/codex @xai-official/grok
+      - name: Every client installs the version just released
+        env:
+          VERIFY_REQUIRE_ALL: "1"
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: ./scripts/verify-install.sh "$VERSION"
+
+  openai:
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: refs/tags/v${{ needs.plan.outputs.version }}
+      - name: Ask for the upload when the package changed
+        run: |
+          set -euo pipefail
+          dir=plugins/openai-directory
+          manifest() { git show "$1:$dir/plugin.json" | jq -S 'del(.version)'; }
+          if git diff --quiet "$PREVIOUS" HEAD -- "$dir" ":!$dir/plugin.json" && [ "$(manifest "$PREVIOUS")" = "$(manifest HEAD)" ]; then
+            echo "::notice::only the version changed since $PREVIOUS: OpenAI's directory needs no upload"
+            exit 0
+          fi
+          title="OpenAI directory: upload"
+          older="$(gh issue list --state open --search "in:title \"$title\"" --json number,title \
+            --jq ".[] | select(.title | startswith(\"$title\")) | .number")"
+          {
+            echo "The skills or the listing changed since $PREVIOUS, and OpenAI's portal takes a new package by hand only."
+            echo
+            echo "1. Download [bonez-openai-$VERSION.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/bonez-openai-$VERSION.zip)."
+            echo "2. On [Plugins](https://platform.openai.com/plugins), open Bonez and upload it as a new version. While another version is in review, wait for the decision or cancel that review."
+            echo "3. Resolve the findings, submit it for review, and publish it once approved."
+            echo
+            echo "Release notes in the package: $(jq -r '.extensions["com.openai"].publication.release_notes' "$dir/plugin.json")"
+          } > "$RUNNER_TEMP/issue.md"
+          url="$(gh issue create --title "$title $VERSION" --body-file "$RUNNER_TEMP/issue.md")"
+          for n in $older; do gh issue close "$n" --comment "Replaced by $url"; done

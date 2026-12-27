@@ -48,7 +48,7 @@ usage or invalid case files, `3` runs that could not be made with `--fail-on-err
 
 | | |
 | --- | --- |
-| The plugin build | `plugins/<harness>` from the repository's build script (`plugins/claude` also serves Grok Build). Until that build exists on a branch, the older in-tree copies (`.`, `codex/`, `cursor/`, `opencode/`) are used. Override with `--plugin-dir claude=/path`. |
+| The plugin build | `plugins/<harness>` from the repository's build script (`plugins/grok` for the Grok Build terminal app). Until that build exists on a branch, the older in-tree copies (`.`, `codex/`, `cursor/`, `opencode/`) are used. Override with `--plugin-dir claude=/path`. |
 | The harness CLI | `claude`, `codex`, `cursor-agent` (or `agent`), `opencode`, `grok` on `PATH`. A missing one is skipped. |
 | Model access | A provider key in the environment (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `CODEX_API_KEY`, `CURSOR_API_KEY`, `XAI_API_KEY`; others through `EVAL_PASS_ENV=NAME,NAME`), or `--copy-auth` (links the harness's own login files into the isolated home; for local runs). A run where the model cannot be reached is reported as an error, never as a pass or fail. |
 | Node | 22 or later. No dependencies to install. |
@@ -63,7 +63,7 @@ by default the Bonez tools are direct tools), `EVAL_TMPDIR`.
 
 ### Against a real gateway
 
-By default each run starts its own stub gateway (`lib/gateway.mjs`): the 41 public tools with their annotations (a case with `server: older` gets one without loop drafts), the
+By default each run starts its own stub gateway (`lib/gateway.mjs`): the 40 public tools with their annotations (a case with `server: older` gets one without loop drafts), the
 repositories route the plugin's organization check uses, and the session import routes, all answering from
 `seed/org.json`. Its log is the ground truth for what reached Bonez, including what the plugin's hooks asked for on
 their own.

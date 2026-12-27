@@ -1,4 +1,4 @@
-// The public Bonez MCP tools (41, including the four for callers with an Inbox) with their annotations, as the plugin's skills and the directories see them.
+// The public Bonez MCP tools (40, including the four for callers with an Inbox) with their annotations, as the plugin's skills and the directories see them.
 // `readOnly: false` marks a write. The stub gateway lists exactly these; the graders use the write set.
 export const TOOLS = [
   ["search_system_model", true, false],
@@ -14,7 +14,6 @@ export const TOOLS = [
   ["get_loop_catalog", true, false],
   ["list_loop_resources", true, false],
   ["list_loop_events", true, false],
-  ["save_loop_gap", false, false],
   ["create_loop", false, false],
   ["update_loop", false, true],
   ["publish_loop", false, true],

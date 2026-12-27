@@ -1,12 +1,12 @@
-# Bonez for Cursor
+# Bonez for Grok Build
 
-The System Model is your organization's connected model of its code, tickets, people, services, agents and what they learned. Bonez keeps it, and this plugin connects Cursor to it.
+The System Model is your organization's connected model of its code, tickets, people, services, agents and what they learned. Bonez keeps it, and this plugin connects Grok Build to it.
 
 ## What it adds
 
 - **Search**: one query across code, docs, tickets, PRs, conversations and people, with the records behind each answer.
 - **Prior art and owners**: who owns a piece of code, why it was built, whether it was done before, and what depends on it.
-- **Memories and rules**: durable facts your team saved, such as conventions and decisions, recalled for the work in front of you. Saving one is a write, so Cursor's own tool-approval prompt applies.
+- **Memories and rules**: durable facts your team saved, such as conventions and decisions, recalled for the work in front of you. Saving one is a write, so Grok Build's own tool-approval prompt applies.
 - **Loops**: recurring work your team runs through Bonez, listed and managed from the conversation.
 
 ## Sign in

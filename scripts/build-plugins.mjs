@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 // Generates every plugin package from the one source tree. Nothing under plugins/ is edited by hand.
 //
-//   node scripts/build-plugins.mjs            write plugins/, the three marketplaces and the version in server.json
+//   node scripts/build-plugins.mjs            write plugins/, the four marketplaces and the version in server.json
 //   node scripts/build-plugins.mjs --check    build in memory and fail on any difference from what is committed
 //
 // Source (edit these): bin/, skills/, commands/, hooks/ (the Claude Code hook config), assets/, LICENSE,
 // package.json (the one version), scripts/plugin/ (identity, per-harness templates, the OpenAI listing).
 //
 // Output:
-//   plugins/claude             full build, also read by Grok Build (hooks, bin/, a server URL option)
+//   plugins/claude             full build (hooks, bin/, a server URL option)
+//   plugins/grok               the same build for the Grok Build terminal app, with a fixed server URL
 //   plugins/claude-directory   what Anthropic's directory reads: no hooks, no bin/, text, JSON, YAML and images only
 //   plugins/codex              full build for Codex
 //   plugins/openai-directory   the OpenAI directory upload (zip it as bonez/): no hooks, OAuth, no custom headers
-//   plugins/cursor             full build for Cursor
-//   plugins/cursor-directory   the Cursor Marketplace copy: no hooks
+//   plugins/cursor             full build for the Grok Build desktop app (formerly Cursor)
+//   plugins/cursor-directory   the Grok Build and Grok Bot marketplace copy: no hooks
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -191,7 +192,22 @@ function buildClaude() {
   addAll(t, commandsFor("claude", { directory: false }))
   copySource(t, "hooks")
   copySource(t, "bin")
-  t.put("README.md", fullReadme("Claude Code (and Grok Build)", "claude plugin install bonez --marketplace https://github.com/bonez-io/ai-plugin#stable"))
+  t.put("README.md", fullReadme("Claude Code", "claude plugin install bonez --marketplace https://github.com/bonez-io/ai-plugin#stable"))
+  t.put("LICENSE", fs.readFileSync(src("LICENSE")))
+  return t
+}
+
+// Grok's terminal app reads the Claude Code format, but it leaves ${user_config.*} as it is, so plugins/claude reaches no
+// server there. A server of one's own is added with `grok mcp add bonez`, which wins over the plugin's entry.
+function buildGrok() {
+  const t = new Tree()
+  t.json(".grok-plugin/plugin.json", { ...identity(), repository: meta.repository, license: meta.license, keywords: meta.keywords })
+  t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: meta.mcpUrl, headers: { "x-bonez-mcp-consumer": "grok-build", "x-bonez-plugin-version": VERSION } } } })
+  addAll(t, skillsFor("claude", { directory: false }))
+  addAll(t, commandsFor("claude", { directory: false }))
+  copySource(t, "hooks")
+  copySource(t, "bin")
+  t.put("README.md", fullReadme("the Grok Build terminal app", "grok plugin marketplace add bonez-io/ai-plugin --git-ref stable && grok plugin install bonez@ai-plugin --trust"))
   t.put("LICENSE", fs.readFileSync(src("LICENSE")))
   return t
 }
@@ -207,7 +223,9 @@ function buildClaudeDirectory() {
     documentationUrl: meta.documentationUrl,
     supportUrl: meta.supportUrl,
   })
-  t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: meta.mcpUrl, headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": VERSION } } } })
+  // Frozen as it is in the live listing: the directory refuses a version whose server entry differs from it in any way, a
+  // new version number in this header included (0.15.4 and 0.16.0 were refused for that alone).
+  t.json(".mcp.json", { mcpServers: { bonez: { type: "http", url: "https://gateway.bonez.io/mcp", headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": "0.15.3" } } } })
   addAll(t, skillsFor("claude", { directory: true }))
   addAll(t, commandsFor("claude", { directory: true }))
   t.put("README.md", directoryReadme("Claude", "Claude uses Bonez", "The first time Claude uses Bonez it opens a sign-in page: use your Bonez account.", "the app's own permission prompt applies"))
@@ -278,7 +296,8 @@ function buildOpenAiDirectory() {
     extensions: { "com.openai": listing },
   })
   // Platform rejects custom MCP headers, so this one sends none. DCR is explicit: leaving it implicit makes Platform
-  // send a client-id-metadata client, which the Bonez sign-in does not accept. The portable mcp.schema.json format
+  // send a client-id-metadata client, which the Bonez sign-in does not accept. Platform refuses a dcr package without
+  // registrationUrl. The portable mcp.schema.json format
   // (developers.openai.com/codex/plugins/build) requires authorizationUrl and tokenUrl on the OAuth client; without
   // them Codex registers no server at all (the bug fixed in plugins/codex, which does not use this format). Bonez's
   // own Auth0 tenant publishes them at /.well-known/openid-configuration.
@@ -288,7 +307,7 @@ function buildOpenAiDirectory() {
       bonez: {
         type: "streamable-http",
         url: meta.mcpUrl,
-        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, authorizationUrl: meta.oauthAuthorizationUrl, tokenUrl: meta.oauthTokenUrl, baseScopes: meta.scopes } } },
+        extensions: { "com.openai": { auth: { type: "oauth", client: { mode: "dcr" }, authorizationUrl: meta.oauthAuthorizationUrl, tokenUrl: meta.oauthTokenUrl, registrationUrl: meta.oauthRegistrationUrl, baseScopes: meta.scopes } } },
       },
     },
   })
@@ -339,7 +358,7 @@ function buildCursor() {
   t.put("hooks/session-sync.sh", template("cursor", "session-sync.sh"), 0o755)
   copySource(t, "bin")
   t.put("assets/logo.svg", fs.readFileSync(src("assets/logo.svg")))
-  t.put("README.md", fullReadme("Cursor", "copy plugins/cursor to ~/.cursor/plugins/local/bonez and reload the window"))
+  t.put("README.md", fullReadme("the Grok Build desktop app (formerly Cursor)", "copy plugins/cursor to ~/.cursor/plugins/local/bonez and reload the window"))
   t.put("LICENSE", fs.readFileSync(src("LICENSE")))
   return t
 }
@@ -353,7 +372,7 @@ function buildCursorDirectory() {
   addAll(t, commandsFor("cursor", { directory: true }))
   t.put("assets/logo.svg", fs.readFileSync(src("assets/logo.svg")))
   t.put("LICENSE", fs.readFileSync(src("LICENSE")))
-  t.put("README.md", directoryReadme("Cursor", "Cursor uses Bonez", "Reload the window, then open **Customize > MCPs > bonez > Authenticate** and use your Bonez account.", "Cursor's own tool-approval prompt applies"))
+  t.put("README.md", directoryReadme("Grok Build", "Grok Build uses Bonez", "Reload the window, then open **Customize > MCPs > bonez > Authenticate** and use your Bonez account.", "Grok Build's own tool-approval prompt applies"))
   return t
 }
 
@@ -372,7 +391,7 @@ This folder is generated from the repository's sources. Do not edit it by hand.
 }
 
 function directoryReadme(app, subject, signIn, writeNote) {
-  return `# Bonez${app === "Cursor" ? " for Cursor" : ""}
+  return `# Bonez${app === "Grok Build" ? " for Grok Build" : ""}
 
 The System Model is your organization's connected model of its code, tickets, people, services, agents and what they learned. Bonez keeps it, and this plugin connects ${app} to it.
 
@@ -409,6 +428,7 @@ Customers who run their own Bonez server install from their server's install pag
 const BUILDS = {
   claude: buildClaude,
   "claude-directory": buildClaudeDirectory,
+  grok: buildGrok,
   codex: buildCodex,
   "openai-directory": buildOpenAiDirectory,
   cursor: buildCursor,
@@ -423,6 +443,12 @@ function marketplaces() {
       owner: meta.author,
       description: meta.marketplaceDescription,
       plugins: [{ name: "bonez", displayName: meta.displayName, source: "./plugins/claude", ...entry }],
+    },
+    ".grok-plugin/marketplace.json": {
+      name: "bonez",
+      owner: meta.author,
+      description: meta.marketplaceDescription,
+      plugins: [{ name: "bonez", source: "./plugins/grok", ...entry }],
     },
     ".agents/plugins/marketplace.json": {
       name: "bonez",

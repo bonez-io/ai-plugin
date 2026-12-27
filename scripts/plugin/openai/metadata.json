@@ -79,6 +79,6 @@
   },
   "publication": {
     "countries": [],
-    "release_notes": "A smaller Bonez MCP: named tools for the System Model, memories, loops, agents, sessions, skills and approvals, each one a read or a write. Third-party operations are no longer part of the public tool set."
+    "release_notes": "Loops can message one person on Slack. The loops skill asks before it publishes to a place you did not name, and before it runs a loop for real."
   }
 }

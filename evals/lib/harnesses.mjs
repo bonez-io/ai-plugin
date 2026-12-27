@@ -27,7 +27,7 @@ const which = (bin) => {
 // script). Until that build exists on a branch, the older hand-kept copies are used so the evals still run.
 const BUILDS = {
   claude: ["plugins/claude", "."],
-  grok: ["plugins/claude", "."],
+  grok: ["plugins/grok", "plugins/claude", "."],
   codex: ["plugins/codex", "codex"],
   cursor: ["plugins/cursor", "cursor"],
   opencode: ["opencode"],
