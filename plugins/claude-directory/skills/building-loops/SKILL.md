@@ -38,9 +38,9 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
 
 ## When to publish
 
-If the person asked for this to work and their request clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do. Ask first if it needs a right their request does not clearly call for, if they asked for a draft or to see it first, or if who, where or what it acts on was a guess. If they did not say what it should do, save a draft and ask.
+If the person asked for this to work and their request clearly calls for every right it needs, publish it without asking again, then tell them in plain words what it can now do. Ask first if it needs a right their request does not clearly call for, if they asked for a draft or to see it first, or if who, where or what it acts on was a guess: a channel, repository, project or person they did not name, or that could mean several, is a guess, however likely; the only one there is, is not. If they did not say what it should do, save a draft and ask.
 
-The same holds for a change to a live loop, where `new_rights` lists what the live version does not have. When you ask, save the draft, show what starts it, its new rights and every place it writes to, and wait for a clear yes. Changes in the draft that someone else made were not asked for: show those too. `publish: true` on `create_loop` or `update_loop` saves and publishes in one call, and publishes nothing while a problem is left. Asking for a loop is not a yes to a run.
+The same holds for a change to a live loop, where `new_rights` lists what the live version does not have. When you ask, save the draft, show what starts it, its new rights and every place it writes to, and wait for a clear yes. Changes in the draft that someone else made were not asked for: show those too. `publish: true` on `create_loop` or `update_loop` saves and publishes in one call, and publishes nothing while a problem is left. Asking for a loop is not asking to run it: run it for real only when the person asked for that, else offer it.
 
 ## Choosing well
 
