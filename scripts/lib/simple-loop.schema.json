@@ -1,9 +1,9 @@
 {
  "generated": "scripts/loop-schema.mjs --write",
- "sha256": "9ac5fd4e217e82333e71c9a20eb207654cc45ff5b8156db2a88e471a4c33c367",
+ "sha256": "c0003c6fd45f9537a53bebf16e9a4d332b0092548d546f80d93fbb9fd06564f4",
  "schema": {
   "type": "object",
-  "description": "A loop. Steps run in order; each has exactly one of agent, action, if, switch, classify, approve, wait, for_each, run_loop. A reference reads an earlier value: {{step.field}}, {{trigger.field}} (the event). Alone it keeps its type; inside words it is text. A condition is {\"value\": \"{{step.field}}\", \"op\": \"equals\", \"to\": true} or {\"all\": [...]}; ops: equals, not_equals, in, truthy, falsy, exists, not_in, contains, not_contains, contains_any, contains_all, starts_with, ends_with, gt, gte, lt, lte, empty, not_empty, not_exists. Example: {\"name\":\"review-to-chat\",\"on\":[{\"event\":\"github.pull_request.changed\",\"config\":{\"actions\":[\"opened\"]}}],\"steps\":[{\"id\":\"review\",\"agent\":\"reviewer\",\"task\":\"Review this pull request.\",\"rights\":[\"github:pr:read\"],\"output\":{\"summary\":\"string\",\"risky\":\"boolean\"}},{\"if\":{\"value\":\"{{review.risky}}\",\"op\":\"equals\",\"to\":true},\"then\":[{\"action\":\"slack.message.send\",\"resources\":{\"channel\":\"#reviews\"},\"input\":{\"text\":\"Risky: {{review.summary}}\"}}]}]} The full form (flow_version v2alpha1, nodes, edges) is accepted too.",
+  "description": "A loop. Steps run in order; each has exactly one of agent, action, if, switch, classify, approve, wait, for_each, run_loop. A reference reads an earlier value: {{step.field}}, {{trigger.field}} (the event). Alone it keeps its type; inside words it is text. A condition is {\"value\": \"{{step.field}}\", \"op\": \"equals\", \"to\": true} or {\"all\": [...]}; ops: equals, not_equals, in, truthy, falsy, exists, not_in, contains, not_contains, contains_any, contains_all, starts_with, ends_with, gt, gte, lt, lte, empty, not_empty, not_exists. Example: {\"name\":\"review-to-chat\",\"on\":[{\"event\":\"github.pull_request.changed\",\"config\":{\"actions\":[\"opened\"]}}],\"steps\":[{\"id\":\"review\",\"agent\":\"reviewer\",\"task\":\"Review this pull request.\",\"rights\":[\"github:pr:read\"],\"output\":{\"summary\":\"string\",\"risky\":\"boolean\"}},{\"if\":{\"value\":\"{{review.risky}}\",\"op\":\"equals\",\"to\":true},\"then\":[{\"action\":\"slack.message.send\",\"resources\":{\"channel\":\"#reviews\"},\"input\":{\"text\":\"Risky: {{review.summary}}\"}}]}]} The full form (nodes, edges) is accepted too.",
   "properties": {
    "name": {
     "type": "string",
@@ -80,14 +80,14 @@
        "items": {
         "type": "string"
        },
-       "description": "What the agent may use: [\"github:pr:read\"]. The catalog's agent_rights lists them."
+       "description": "What the agent may use: [\"github:pr:read\"], from the catalog's agent_rights."
       },
       "extensions": {
        "type": "array",
        "items": {
         "type": "object"
        },
-       "description": "Tools of the org's own extensions, also under agent_rights: [{\"ref\": \"acme-docs\", \"tools\": [\"search\"]}]."
+       "description": "Tools of the org's extensions, also under agent_rights: [{\"ref\": \"acme-docs\", \"tools\": [\"search\"]}]."
       },
       "output": {
        "type": "object",
@@ -103,7 +103,7 @@
       },
       "resources": {
        "type": "object",
-       "description": "What the action works on: {\"channel\": \"#ops\"}. Default: where the event is from."
+       "description": "What it works on: {\"channel\": \"#ops\"}; a Slack message can go to a person: \"me\", an email, a user id. Default: the event's."
       },
       "if": {
        "type": "object",

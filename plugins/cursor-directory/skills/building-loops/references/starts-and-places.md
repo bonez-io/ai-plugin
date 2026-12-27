@@ -26,6 +26,7 @@ A place by the name people use: `{"repository": "acme/storefront"}`, `{"channel"
 
 - An action without `resources` uses the event's own place, where it has one. Name it when it is another.
 - `list_loop_resources` finds them by `words`, for a `type`, or by `operation_type` for what one trigger or action takes. What it does not list, the loop cannot reach.
+- A Slack message can go to one person instead of a channel: `{"channel": "me"}` for the person asking, or a member's email or Bonez user id. A display name is not enough: ask whose email it is.
 - When a name fits several, the answer has `choices`. Do not pick for the person.
 - `"*"` means all, on a trigger only. Say so to the person: it is every repository, those added later too.
 - With several accounts of one system, `connection` says which.
