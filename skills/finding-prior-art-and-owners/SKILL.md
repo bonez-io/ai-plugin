@@ -32,7 +32,7 @@ The System Model is Bonez's connected record of the organization's code, tickets
 
 - An empty or partial result means these words matched nothing, not that nothing exists. Vary the phrasing once, then report coverage: "nothing indexed under these terms".
 - A tool error is not an empty answer; report its code.
-- Cite only primary records that directly support a claim as [label](~handle), copying the handle as returned. Omit search leads and background checks. When asked for document IDs, end with those same sources' exact keys in backticks, once each. For a person give the name and, when available, the ticket or pull request link.
+- Cite only primary records that directly support a claim. Link each name to the full Bonez record URL returned with it. Use handles only as tool inputs. If no link is available, use the name alone. Omit search leads and background checks. When asked for document IDs, end with those same sources' exact keys in backticks, once each. For a person give the name and, when available, the ticket or pull request link.
 
 ## Related
 
