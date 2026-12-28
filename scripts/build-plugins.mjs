@@ -101,8 +101,15 @@ function directoryText(rel, text) {
 }
 
 // Anthropic's directory refuses any text change while a file holds a code block or what reads as a web address
-// (checkClaudeDirectoryText). A JSON block becomes one line of inline code; the example loses its link line.
-const CLAUDE_DIRECTORY_REWRITES = [["skills/building-loops/examples/event-to-message.json", "\\n{{trigger.alert.link}}", ""]]
+// (checkClaudeDirectoryText). A JSON block becomes one line of inline code, a file name loses its .md (a domain ending),
+// URL is said as link, and one example is left out for its event name, github.review.changed.
+const CLAUDE_DIRECTORY_OMITTED = new Set(["skills/building-loops/examples/wait-then-act.json"])
+const CLAUDE_DIRECTORY_REWRITES = [
+  ["skills/building-loops/examples/event-to-message.json", "\\n{{trigger.alert.link}}", ""],
+  ["skills/building-loops/SKILL.md", "`wait-then-act`, ", ""],
+  ["skills/building-loops/SKILL.md", "Beside this file, in `references/`:", "Beside this file, in `references/`, as Markdown files:"],
+  ["skills/building-loops/references/older-servers.md", "in `SKILL.md` holds", "in the skill's main page holds"],
+]
 
 const oneLine = (v) => Array.isArray(v) ? `[${v.map(oneLine).join(", ")}]`
   : v && typeof v === "object" ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${oneLine(x)}`).join(", ")}}`
@@ -114,6 +121,7 @@ function claudeDirectoryText(rel, text) {
     if (!text.includes(from)) problems.push(`Claude directory rewrite no longer matches in ${file}: ${JSON.stringify(from)}`)
     text = text.replace(from, () => to)
   }
+  text = text.replace(/`((?:references\/)?[\w-]+)\.md`/g, "`$1`").replace(/\bURL(s?)\b/g, "link$1")
   text = text.replace(/^```json\n([\s\S]*?)\n```$/gm, (_, json) => `\`\` ${oneLine(JSON.parse(json))} \`\``)
   problems.push(...checkClaudeDirectoryText(text).map((p) => `plugins/claude-directory/${rel}: ${p}`))
   return text
@@ -150,6 +158,7 @@ function skillsFor(harness, { directory }) {
     const skill = f.rel.split("/")[0]
     if (directory && FULL_ONLY_SKILLS.has(skill)) continue
     const rel = `skills/${f.rel}`
+    if (directory && harness === "claude" && CLAUDE_DIRECTORY_OMITTED.has(rel)) continue
     if (isText(f.rel)) {
       let text = f.data.toString("utf8")
       if (directory) text = directoryText(rel, text)

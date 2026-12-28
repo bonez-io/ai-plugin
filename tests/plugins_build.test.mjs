@@ -274,10 +274,10 @@ describe("Anthropic's directory", () => {
 
 describe("Anthropic's directory: text it accepts without a person", () => {
   const texts = filesIn("claude-directory").filter((p) => /^(skills|commands)\//.test(p))
-  test("no code block and nothing that reads as a web address (what got 0.16.3 refused)", () => {
+  test("no code block and nothing that reads as a web address (what got 0.16.3 and 0.16.4 refused)", () => {
     for (const f of texts) assert.deepEqual(checkClaudeDirectoryText(read("plugins/claude-directory", f)), [], f)
-    for (const bad of ["```json\n{}\n```", "see https://bonez.io", "{{trigger.alert.link}}", "{{trigger.issue.id}}"]) assert.ok(checkClaudeDirectoryText(bad).length > 0, bad)
-    for (const ok of ["{{trigger.issue.url}}", "{{trigger.issue.identifier}}", "`references/editing.md`", "linear.issue.changed", "It ran. No one was asked."]) assert.deepEqual(checkClaudeDirectoryText(ok), [], ok)
+    for (const bad of ["```json\n{}\n```", "see https://bonez.io", "{{trigger.alert.link}}", "{{trigger.issue.id}}", "github.review.changed", "`references/editing.md`", "the record URL"]) assert.ok(checkClaudeDirectoryText(bad).length > 0, bad)
+    for (const ok of ["{{trigger.issue.url}}", "{{trigger.issue.identifier}}", "`references/editing`", "linear.issue.changed", "It ran. No one was asked."]) assert.deepEqual(checkClaudeDirectoryText(ok), [], ok)
   })
   test("each JSON block is there as one line of inline code, nothing lost", () => {
     let blocks = 0

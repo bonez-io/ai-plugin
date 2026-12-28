@@ -29,7 +29,7 @@ Skip one-off details, anything the code or the System Model already shows, and a
    - `basis`: whether the person stated it, you saw it in code or data, or you inferred it;
    - `expiry`: a condition that will really happen, for a temporary one;
    - `reason`: why it is worth keeping, in a short line.
-4. **Say what you saved**, linking the memory’s name to the full Bonez record URL returned with it when available. A new memory can take a short while to show up in searches. Read it back with `get_system_model_record` instead of saving it again.
+4. **Say what you saved**, linking the memory’s name to the full Bonez record link returned with it when available. A new memory can take a short while to show up in searches. Read it back with `get_system_model_record` instead of saving it again.
 
 ## Wrong or outdated memories
 

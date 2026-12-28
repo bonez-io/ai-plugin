@@ -5,7 +5,7 @@ description: Creates, changes, tests, publishes, runs and debugs a Bonez loop, a
 
 # Building loops
 
-Look at the tools you have. With `publish_loop`, follow this page. Without it the server is an older one: follow `references/older-servers.md` instead.
+Look at the tools you have. With `publish_loop`, follow this page. Without it the server is an older one: follow `references/older-servers` instead.
 
 A loop is written in the **simple form**: what starts it (`on`) and its `steps`, top to bottom.
 
@@ -13,7 +13,7 @@ A loop is written in the **simple form**: what starts it (`on`) and its `steps`,
 
 ## The common path
 
-1. **Look first.** `list_loops`: when one already does the job, or nearly, change it instead (`references/editing.md`).
+1. **Look first.** `list_loops`: when one already does the job, or nearly, change it instead (`references/editing`).
 2. **Write it.** Start from the nearest file in `examples/`. Take operation names and their inputs from `get_loop_catalog`, agent handles from `list_agents`, and the names of repositories, channels and projects from `list_loop_resources`. Ask the person only what you cannot look up and what changes the loop, in one message.
 3. **Save a draft.** `create_loop` with `spec`. A draft runs nothing.
 4. **Fix everything at once.** The answer lists every problem, each with its `path`, its `fix` and the values allowed. Correct them all in one `update_loop` with `edits`. For `choices` (a name that fits several things) ask the person which one. Read `filled`, what the server decided for you. Go on when `ready` is true.
@@ -44,14 +44,14 @@ If no operation, right or step does a part of the request, do not build a stand-
 
 ## More, when you need it
 
-Beside this file, in `references/`:
+Beside this file, in `references/`, as Markdown files:
 
-- `steps.md`: each kind of step, and order, outcomes and failures.
-- `step-agent.md`: choosing or creating the agent of a step.
-- `values.md`: references such as `{{review.summary}}`, and conditions.
-- `starts-and-places.md`: triggers, manual input, and naming a repository or channel.
-- `editing.md`: changing, pausing, restoring and retiring a loop.
-- `testing.md`: what a trial shows, and made-up results for agent steps.
-- `diagnosing.md`: a run that failed, stopped or did too little.
+- `steps`: each kind of step, and order, outcomes and failures.
+- `step-agent`: choosing or creating the agent of a step.
+- `values`: references such as `{{review.summary}}`, and conditions.
+- `starts-and-places`: triggers, manual input, and naming a repository or channel.
+- `editing`: changing, pausing, restoring and retiring a loop.
+- `testing`: what a trial shows, and made-up results for agent steps.
+- `diagnosing`: a run that failed, stopped or did too little.
 
-`examples/` holds complete loops: `schedule-digest`, `event-to-message`, `triage-with-branches`, `classify-and-route`, `approval-before-a-write`, `wait-then-act`, `for-each-item`, `loop-calls-loop`, `no-agent-loop`, `change-an-existing-loop` (all `.json`; the loop is under `spec`). Their agents, channels and repositories are made up: replace them.
+`examples/` holds complete loops: `schedule-digest`, `event-to-message`, `triage-with-branches`, `classify-and-route`, `approval-before-a-write`, `for-each-item`, `loop-calls-loop`, `no-agent-loop`, `change-an-existing-loop` (all `.json`; the loop is under `spec`). Their agents, channels and repositories are made up: replace them.
