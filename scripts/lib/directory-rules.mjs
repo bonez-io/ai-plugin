@@ -37,19 +37,22 @@ export const LOCAL_ONLY_TEXT = [/\bhooks?\b/i, /\bgate\b/i, /bonez-plugin/, /CLA
   /bonez_url/, /BONEZ_/, /\bbin\//, /session-sync/]
 
 // Domain endings that are also words a loop's field may have: {{trigger.issue.id}} reads as an address under .id.
-const DOMAIN_WORDS = ["app", "at", "audio", "blog", "build", "call", "channel", "chat", "cloud", "codes", "com", "comment", "community", "company",
-  "contact", "date", "day", "dev", "digital", "docs", "email", "events", "group", "groups", "host", "id", "in", "info", "io", "is", "link", "live",
-  "map", "me", "media", "name", "net", "network", "new", "news", "no", "now", "open", "org", "page", "photo", "place", "plus", "post", "pub", "report",
+const DOMAIN_WORDS = ["app", "at", "audio", "blog", "build", "call", "channel", "chat", "cloud", "codes", "com", "community", "company",
+  "contact", "date", "day", "dev", "digital", "docs", "email", "events", "group", "host", "id", "in", "info", "io", "is", "link", "live",
+  "map", "md", "me", "media", "name", "net", "network", "new", "news", "no", "now", "open", "org", "page", "photo", "place", "plus", "post", "pub", "report",
   "review", "reviews", "run", "save", "search", "services", "site", "so", "software", "store", "support", "systems", "team", "to", "top", "tools",
   "video", "watch", "website", "work", "world", "zone"]
-const ADDRESS = new RegExp(`[\\w-]+(?:\\.[\\w-]+)*\\.(?:${DOMAIN_WORDS.join("|")})\\b(?![\\w.(-])`, "g")
+const ADDRESS = new RegExp(`[\\w-]+(?:\\.[\\w-]+)*\\.(?:${DOMAIN_WORDS.join("|")})\\b(?![\\w(-])`, "g")
 
 // Anthropic's directory accepts no text change by itself while a skill or command holds one of these. 0.16.3 was refused
 // ("Text changed in a plugin with commands") for the code blocks and for two references that end like a domain.
+// 0.16.4 was refused for "a new web address" it did not name; github.review.changed and the .md file names were the only
+// new text that could be one.
 export function checkClaudeDirectoryText(text) {
   return [
     ...(/^\s*(```|~~~)/m.test(text) ? ["holds a code block"] : []),
     ...(text.match(/https?:\/\/\S+/g) ?? []).map((m) => `holds a web address: ${m}`),
+    ...(/\bURLs?\b/.test(text) ? ["says URL (say link)"] : []),
     ...(text.match(ADDRESS) ?? []).map((m) => `${m} reads as a web address`),
   ]
 }

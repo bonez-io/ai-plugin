@@ -25,7 +25,7 @@ A review that applies only generic taste misses what the team already decided ab
 
 ## Citing
 
-Name the source of every rule-based or memory-based comment. Link the name to the full Bonez record URL returned with it so the author can read it. Reading a memory through these tools records the citation. If no link is available, use the name alone. Never invent a link.
+Name the source of every rule-based or memory-based comment. Link the name to the full Bonez record link returned with it so the author can read it. Reading a memory through these tools records the citation. If no link is available, use the name alone. Never invent a link.
 
 ## Related
 

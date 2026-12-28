@@ -12,4 +12,4 @@ To change one, read it with `get_loop`, change only what was asked in its `spec`
 
 If the server has `run_loop_trial`, it tries the live version of a loop with `published: true`: reads happen, writes are held, no agent starts.
 
-Everything about choosing steps, narrow rights, not doing things twice and missing capabilities in `SKILL.md` holds here too.
+Everything about choosing steps, narrow rights, not doing things twice and missing capabilities in the skill's main page holds here too.
