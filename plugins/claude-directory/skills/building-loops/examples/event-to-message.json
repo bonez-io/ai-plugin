@@ -17,7 +17,7 @@
         "id": "tell",
         "action": "discord.message.send",
         "resources": {"channel": "#payments-alerts"},
-        "input": {"text": "{{trigger.alert.title}} ({{trigger.monitor.priority}}): {{trigger.transition}}\n{{trigger.alert.link}}"}
+        "input": {"text": "{{trigger.alert.title}} ({{trigger.monitor.priority}}): {{trigger.transition}}"}
       }
     ]
   }

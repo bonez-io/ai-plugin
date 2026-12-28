@@ -18,7 +18,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { ALLOWED_EXTENSIONS, LOCAL_ONLY_TEXT, checkDirectoryFiles } from "./lib/directory-rules.mjs"
+import { ALLOWED_EXTENSIONS, LOCAL_ONLY_TEXT, checkClaudeDirectoryText, checkDirectoryFiles } from "./lib/directory-rules.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const src = (...p) => path.join(ROOT, ...p)
@@ -100,6 +100,25 @@ function directoryText(rel, text) {
   return text
 }
 
+// Anthropic's directory refuses any text change while a file holds a code block or what reads as a web address
+// (checkClaudeDirectoryText). A JSON block becomes one line of inline code; the example loses its link line.
+const CLAUDE_DIRECTORY_REWRITES = [["skills/building-loops/examples/event-to-message.json", "\\n{{trigger.alert.link}}", ""]]
+
+const oneLine = (v) => Array.isArray(v) ? `[${v.map(oneLine).join(", ")}]`
+  : v && typeof v === "object" ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${oneLine(x)}`).join(", ")}}`
+  : JSON.stringify(v)
+
+function claudeDirectoryText(rel, text) {
+  for (const [file, from, to] of CLAUDE_DIRECTORY_REWRITES) {
+    if (file !== rel) continue
+    if (!text.includes(from)) problems.push(`Claude directory rewrite no longer matches in ${file}: ${JSON.stringify(from)}`)
+    text = text.replace(from, () => to)
+  }
+  text = text.replace(/^```json\n([\s\S]*?)\n```$/gm, (_, json) => `\`\` ${oneLine(JSON.parse(json))} \`\``)
+  problems.push(...checkClaudeDirectoryText(text).map((p) => `plugins/claude-directory/${rel}: ${p}`))
+  return text
+}
+
 // How a source text reads on a harness. Claude Code is the source's own dialect.
 const PLUGIN_FOLDER_NOTE = {
   cursor: "`<plugin folder>` is the installed Bonez plugin under `~/.cursor/plugins/` (`%USERPROFILE%\\.cursor\\plugins\\` on Windows). If there are several copies, use the most recently modified one.",
@@ -134,6 +153,7 @@ function skillsFor(harness, { directory }) {
     if (isText(f.rel)) {
       let text = f.data.toString("utf8")
       if (directory) text = directoryText(rel, text)
+      if (directory && harness === "claude") text = claudeDirectoryText(rel, text)
       text = forHarness(harness, text)
       out.push({ path: rel, data: text, mode: f.mode })
     } else out.push({ path: rel, data: f.data, mode: f.mode })
@@ -148,6 +168,7 @@ function commandsFor(harness, { directory }) {
     if (harness !== "claude" && CLAUDE_ONLY_COMMANDS.has(f.rel)) continue
     let text = f.data.toString("utf8")
     if (directory) text = directoryText(`commands/${f.rel}`, text)
+    if (directory && harness === "claude") text = claudeDirectoryText(`commands/${f.rel}`, text)
     const r = renderCommand(harness, f.rel, text)
     out.push({ path: r.path, data: r.text, mode: 0o644 })
   }

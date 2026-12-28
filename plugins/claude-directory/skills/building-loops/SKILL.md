@@ -9,19 +9,7 @@ Look at the tools you have. With `publish_loop`, follow this page. Without it th
 
 A loop is written in the **simple form**: what starts it (`on`) and its `steps`, top to bottom.
 
-```json
-{
-  "name": "pr-review-to-slack",
-  "title": "Review pull requests in Slack",
-  "on": [{"event": "github.pull_request.changed", "config": {"actions": ["opened"]}, "resources": {"repository": "acme/storefront"}}],
-  "steps": [
-    {"id": "review", "agent": "reviewer", "input": {"pull_request": "{{trigger.pull_request.number}}"},
-     "task": "Review the pull request of acme/storefront given in `pull_request`. In `summary` list the problems that matter, or say there are none.",
-     "rights": ["github:pr:read"], "output": {"summary": "string"}},
-    {"id": "post", "action": "slack.message.send", "resources": {"channel": "#reviews"}, "input": {"text": "{{review.summary}}"}}
-  ]
-}
-```
+`` {"name": "pr-review-to-slack", "title": "Review pull requests in Slack", "on": [{"event": "github.pull_request.changed", "config": {"actions": ["opened"]}, "resources": {"repository": "acme/storefront"}}], "steps": [{"id": "review", "agent": "reviewer", "input": {"pull_request": "{{trigger.pull_request.number}}"}, "task": "Review the pull request of acme/storefront given in `pull_request`. In `summary` list the problems that matter, or say there are none.", "rights": ["github:pr:read"], "output": {"summary": "string"}}, {"id": "post", "action": "slack.message.send", "resources": {"channel": "#reviews"}, "input": {"text": "{{review.summary}}"}}]} ``
 
 ## The common path
 

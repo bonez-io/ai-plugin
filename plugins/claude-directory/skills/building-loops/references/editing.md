@@ -4,12 +4,7 @@
 2. **Change only what was asked**: `update_loop` with `name`, `expected` (that `version`) and `edits`. All edits apply or none do. The result is a draft; the live loop runs on unchanged.
 3. **Fix `problems` and try it, then publish or ask first**, as for a new loop ("When to publish" in the skill). Tell the person the `changes` and any `new_rights`.
 
-```json
-{"name": "merge-request-review", "expected": "<version>", "edits": [
-  {"op": "replace_text", "id": "review", "field": "task", "find": "Look for bugs.", "with": "Look for bugs and missing tests."},
-  {"op": "set_step", "id": "post", "set": {"resources": {"channel": "#reviews"}}}
-]}
-```
+`` {"name": "merge-request-review", "expected": "<version>", "edits": [{"op": "replace_text", "id": "review", "field": "task", "find": "Look for bugs.", "with": "Look for bugs and missing tests."}, {"op": "set_step", "id": "post", "set": {"resources": {"channel": "#reviews"}}}]} ``
 
 | Edit | Does |
 |---|---|

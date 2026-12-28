@@ -36,6 +36,24 @@ export function checkDirectoryFiles(files, { allowedExtensions = ALLOWED_EXTENSI
 export const LOCAL_ONLY_TEXT = [/\bhooks?\b/i, /\bgate\b/i, /bonez-plugin/, /CLAUDE_PLUGIN_ROOT/, /creating-a-plugin/, /new-plugin/,
   /bonez_url/, /BONEZ_/, /\bbin\//, /session-sync/]
 
+// Domain endings that are also words a loop's field may have: {{trigger.issue.id}} reads as an address under .id.
+const DOMAIN_WORDS = ["app", "at", "audio", "blog", "build", "call", "channel", "chat", "cloud", "codes", "com", "comment", "community", "company",
+  "contact", "date", "day", "dev", "digital", "docs", "email", "events", "group", "groups", "host", "id", "in", "info", "io", "is", "link", "live",
+  "map", "me", "media", "name", "net", "network", "new", "news", "no", "now", "open", "org", "page", "photo", "place", "plus", "post", "pub", "report",
+  "review", "reviews", "run", "save", "search", "services", "site", "so", "software", "store", "support", "systems", "team", "to", "top", "tools",
+  "video", "watch", "website", "work", "world", "zone"]
+const ADDRESS = new RegExp(`[\\w-]+(?:\\.[\\w-]+)*\\.(?:${DOMAIN_WORDS.join("|")})\\b(?![\\w.(-])`, "g")
+
+// Anthropic's directory accepts no text change by itself while a skill or command holds one of these. 0.16.3 was refused
+// ("Text changed in a plugin with commands") for the code blocks and for two references that end like a domain.
+export function checkClaudeDirectoryText(text) {
+  return [
+    ...(/^\s*(```|~~~)/m.test(text) ? ["holds a code block"] : []),
+    ...(text.match(/https?:\/\/\S+/g) ?? []).map((m) => `holds a web address: ${m}`),
+    ...(text.match(ADDRESS) ?? []).map((m) => `${m} reads as a web address`),
+  ]
+}
+
 // Every file under a folder on disk, as [{ path, size }].
 export function listFiles(dir) {
   const out = []

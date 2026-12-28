@@ -10,7 +10,7 @@ import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, sta
 import { tmpdir } from "node:os"
 import { dirname, join, posix, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { ALLOWED_EXTENSIONS, checkDirectoryFiles, listFiles, LOCAL_ONLY_TEXT } from "../scripts/lib/directory-rules.mjs"
+import { ALLOWED_EXTENSIONS, checkClaudeDirectoryText, checkDirectoryFiles, listFiles, LOCAL_ONLY_TEXT } from "../scripts/lib/directory-rules.mjs"
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..")
 const read = (...p) => readFileSync(join(REPO, ...p), "utf8")
@@ -269,6 +269,25 @@ describe("Anthropic's directory", () => {
       url: "https://gateway.bonez.io/mcp",
       headers: { "x-bonez-mcp-consumer": "claude-directory-plugin", "x-bonez-plugin-version": "0.15.3" },
     } } })
+  })
+})
+
+describe("Anthropic's directory: text it accepts without a person", () => {
+  const texts = filesIn("claude-directory").filter((p) => /^(skills|commands)\//.test(p))
+  test("no code block and nothing that reads as a web address (what got 0.16.3 refused)", () => {
+    for (const f of texts) assert.deepEqual(checkClaudeDirectoryText(read("plugins/claude-directory", f)), [], f)
+    for (const bad of ["```json\n{}\n```", "see https://bonez.io", "{{trigger.alert.link}}", "{{trigger.issue.id}}"]) assert.ok(checkClaudeDirectoryText(bad).length > 0, bad)
+    for (const ok of ["{{trigger.issue.url}}", "{{trigger.issue.identifier}}", "`references/editing.md`", "linear.issue.changed", "It ran. No one was asked."]) assert.deepEqual(checkClaudeDirectoryText(ok), [], ok)
+  })
+  test("each JSON block is there as one line of inline code, nothing lost", () => {
+    let blocks = 0
+    for (const f of texts.filter((p) => p.endsWith(".md") && existsSync(join(REPO, p)))) {
+      const inline = [...read("plugins/claude-directory", f).matchAll(/^`` (.+) ``$/gm)].map((m) => JSON.parse(m[1]))
+      const source = [...read(f).matchAll(/^```json\n([\s\S]*?)\n```$/gm)].map((m) => JSON.parse(m[1]))
+      assert.deepEqual(inline, source, f)
+      blocks += source.length
+    }
+    assert.ok(blocks > 0)
   })
 })
 

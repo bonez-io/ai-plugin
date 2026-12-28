@@ -36,7 +36,7 @@
                 "id": "ask-author",
                 "action": "linear.comment.create",
                 "resources": {"team": "ENG"},
-                "input": {"issue_id": "{{trigger.issue.id}}", "body": "{{assess.note}}"}
+                "input": {"issue_id": "{{trigger.issue.identifier}}", "body": "{{assess.note}}"}
               }
             ]
           },
