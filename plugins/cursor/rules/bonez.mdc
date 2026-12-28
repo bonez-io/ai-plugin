@@ -11,4 +11,4 @@ Bonez is connected to this workspace. Its MCP server holds the team's System Mod
 - Work that repeats ("every morning", "whenever a PR opens"): offer a loop, and create it only after the person agrees. Building, changing or testing one: the `building-loops` skill.
 - Reviewing code or a pull request: `recall_memories` for the changed files returns the team's rules.
 
-Cite a source as [label](~handle) using handles that appeared in a tool result.
+Cite a source by linking its name to the full Bonez record URL returned by the tool. A handle alone is not a link.

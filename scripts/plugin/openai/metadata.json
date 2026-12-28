@@ -79,6 +79,6 @@
   },
   "publication": {
     "countries": [],
-    "release_notes": "Loops can message one person on Slack. The loops skill asks before it publishes to a place you did not name, and before it runs a loop for real."
+    "release_notes": "System Model citations now use the record links returned by Bonez. Open a cited record to ask a follow-up question with that source attached."
   }
 }
