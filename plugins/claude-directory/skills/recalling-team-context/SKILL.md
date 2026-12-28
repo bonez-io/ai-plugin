@@ -11,9 +11,7 @@ Bonez keeps what the team has learned: decisions, conventions, gotchas, rules an
 
 Call `recall_memories` with the repository and the task in one sentence:
 
-```json
-{"repo": "owner/repo", "message": "<the task in one sentence>"}
-```
+`` {"repo": "owner/repo", "message": "<the task in one sentence>"} ``
 
 - `repo` is the `owner/repo` of the working folder. Leave it out when the work is not in a repository.
 - `message` is what brings back what the team learned about this task, so write the real task, not a greeting.
@@ -25,9 +23,7 @@ If the person's request names a ticket, pull request, project or repository, pic
 
 Call `recall_memories` again with `refs`, up to eight at a time, and the same one-sentence `message`:
 
-```json
-{"refs": ["owner/repo/src/refund.ts", "owner/repo/src/refund.ts::issueRefund", "PROJ-123"], "message": "<the task in one sentence>"}
-```
+`` {"refs": ["owner/repo/src/refund.ts", "owner/repo/src/refund.ts::issueRefund", "PROJ-123"], "message": "<the task in one sentence>"} ``
 
 A ref is a repo-qualified file path, a symbol path (`owner/repo/path::symbol`), or a ticket or pull request key. Memories attached to a file's symbols come back with the file. If a name is ambiguous, resolve it with `search_system_model` first. If the server refuses `message` together with `refs`, send the refs alone.
 
